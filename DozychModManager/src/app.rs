@@ -81,6 +81,7 @@ struct Row {
     remote: Option<remote::Item>,
 }
 enum Job {
+    Export(io::Result<PathBuf>),
     Catalog(io::Result<Vec<remote::Item>>),
     Install(io::Result<()>),
 }
@@ -101,6 +102,8 @@ pub struct App {
     installed: bool,
     confirm: bool,
     contact: bool,
+    repository: bool,
+    export_status: String,
     copied: bool,
     delete: Option<PathBuf>,
     online: Vec<remote::Item>,
@@ -214,6 +217,17 @@ impl App {
                     self.online = list;
                 }
                 Job::Catalog(Err(_)) => self.network = "Каталог недоступен".into(),
+                Job::Export(result) => {
+                    self.downloading = false;
+                    self.export_status = match result {
+                        Ok(path) => format!("ZIP сохранён: {}", path.display()),
+                        Err(e) => {
+                            self.result(h, Err(e), "");
+                            "Не удалось сохранить ZIP. Проверьте соединение и выберите папку без одноимённого файла.".into()
+                        }
+                    };
+                    self.status = self.export_status.clone();
+                }
                 Job::Install(r) => {
                     self.downloading = false;
                     self.switch(r.is_ok());
@@ -359,7 +373,7 @@ impl App {
             return Ok(());
         }
         let detail = self.selected.is_some();
-        if !self.contact && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !self.contact && !self.repository && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.close();
         }
         ui.horizontal(|ui| {
@@ -378,6 +392,10 @@ impl App {
                     .strong()
                     .color(WHITE),
                 );
+            }
+            ui.add_space(12.);
+            if button(ui, "GitHub", false) {
+                self.repository = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 Frame::new()
@@ -612,6 +630,9 @@ impl App {
                 ui.colored_label(MUTED, &self.network);
             });
         });
+        if self.repository {
+            self.repo_panel(ui, &rows);
+        }
         if self.contact {
             let modal = egui::Modal::new(egui::Id::unique("author_contacts"))
                 .frame(card().inner_margin(24))
@@ -657,6 +678,93 @@ impl App {
             }
         }
         Ok(())
+    }
+    fn export(&mut self, m: remote::Item) {
+        if self.job.is_none()
+            && let Some(folder) = pick(true)
+        {
+            self.downloading = true;
+            self.export_status = format!("Скачивание {}.zip…", m.id);
+            self.status = self.export_status.clone();
+            self.job = Some(std::thread::spawn(move || {
+                Job::Export(remote::save_zip(Path::new(&folder), &m))
+            }));
+        }
+    }
+    fn repo_panel(&mut self, ui: &mut Ui, rows: &[Row]) {
+        let modal = egui::Modal::new(egui::Id::unique("mod_repository"))
+            .frame(card().inner_margin(24))
+            .show(ui.ctx(), |ui| {
+                ui.set_width(620.);
+                ui.label(R::new("Моды на GitHub").size(23.).color(WHITE).strong());
+                ui.hyperlink_to(
+                    "dozych / DozychModManager / mods",
+                    "https://github.com/dozych/DozychModManager/tree/main/mods",
+                );
+                ui.label(R::new("Скачивание ZIP не меняет файлы игры.").color(MUTED));
+                ui.separator();
+                let mut save = None;
+                egui::ScrollArea::vertical()
+                    .max_height(280.)
+                    .show(ui, |ui| {
+                        if self.online.is_empty() {
+                            ui.label(&self.network);
+                        }
+                        for m in &self.online {
+                            ui.push_id(&m.id, |ui| {
+                                ui.horizontal(|ui| {
+                                    let local = rows.iter().find(|r| {
+                                        r.id.eq_ignore_ascii_case(&m.id) && r.dir.is_some()
+                                    });
+                                    cell(ui, &m.name, 220., false);
+                                    cell(ui, &m.version, 76., false);
+                                    ui.colored_label(
+                                        if local.is_some() { MINT } else { MUTED },
+                                        match local {
+                                            Some(r) if r.active => "Установлен",
+                                            Some(_) => "В библиотеке",
+                                            None => "Доступен",
+                                        },
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui
+                                            .add_enabled_ui(self.job.is_none(), |ui| {
+                                                button(ui, "Скачать ZIP", true)
+                                            })
+                                            .inner
+                                        {
+                                            save = Some(m.clone());
+                                        }
+                                    });
+                                });
+                            });
+                            ui.separator();
+                        }
+                    });
+                if let Some(item) = save {
+                    self.export(item);
+                }
+                if !self.export_status.is_empty() {
+                    ui.label(R::new(&self.export_status).color(ACCENT));
+                }
+                ui.horizontal(|ui| {
+                    if self.job.is_none() {
+                        if button(ui, "Обновить каталог", false) {
+                            self.refresh();
+                        }
+                    } else {
+                        ui.spinner();
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        button(ui, "Закрыть", false)
+                    })
+                    .inner
+                })
+                .inner
+            });
+        if modal.inner || modal.should_close() {
+            self.repository = false;
+        }
     }
     fn close(&mut self) {
         self.selected = None;
@@ -1092,6 +1200,10 @@ fn browse_and_manage() -> io::Result<()> {
             );
         }
     };
+    click(&mut a, "GitHub");
+    assert!(a.repository);
+    click(&mut a, "Закрыть");
+    assert!(!a.repository);
     click(&mut a, "Написать автору");
     assert!(a.contact);
     click(&mut a, "Копировать");

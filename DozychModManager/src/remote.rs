@@ -80,6 +80,30 @@ fn parse(bytes: &[u8]) -> io::Result<Vec<Item>> {
 pub fn catalog() -> io::Result<Vec<Item>> {
     parse(&fetch("catalog.json", 1048576)?)
 }
+pub fn save_zip(folder: &Path, m: &Item) -> io::Result<PathBuf> {
+    let bytes = fetch(&format!("{}.zip", m.id), 95 * 1024 * 1024)?;
+    save_verified(folder, m, &bytes)
+}
+fn save_verified(folder: &Path, m: &Item, bytes: &[u8]) -> io::Result<PathBuf> {
+    use io::Write;
+    ensure(digest(bytes).eq_ignore_ascii_case(&m.sha256))?;
+    ensure(
+        !m.id.is_empty()
+            && m.id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
+    )?;
+    let path = folder.join(format!("{}.zip", m.id));
+    if path.try_exists()? {
+        ensure(fs::metadata(&path)?.len() == bytes.len() as u64 && fs::read(&path)? == bytes)?;
+        return Ok(path);
+    }
+    let mut tmp = tempfile::NamedTempFile::new_in(folder)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(&path)?;
+    Ok(path)
+}
 pub fn download(home: &Path, m: &Item) -> io::Result<PathBuf> {
     let b = fetch(&format!("{}.zip", m.id), 95 * 1024 * 1024)?;
     import(home, m, &b)
@@ -139,6 +163,13 @@ fn checked_zip_enters_library() -> io::Result<()> {
     };
     assert!(import(d.path(), &item, &zip).is_err());
     item.target_package = "X".into();
+    let file = save_verified(d.path(), &item, &zip)?;
+    assert_eq!(fs::read(&file)?, zip);
+    assert_eq!(save_verified(d.path(), &item, &zip)?, file);
+    assert!(save_verified(d.path(), &item, b"broken").is_err());
+    fs::write(&file, b"local")?;
+    assert!(save_verified(d.path(), &item, &zip).is_err());
+    assert_eq!(fs::read(&file)?, b"local");
     let dir = import(d.path(), &item, &zip)?;
     assert_eq!(library::load(&dir)?.id, "demo");
     Ok(())

@@ -4,9 +4,9 @@
     "name": "ChargeBarDozych",
     "version": "1.0.0",
     "author": "Dozych",
-    "description": "Меняет внешний вид шкалы заряда в игре.",
-    "size": 37566,
+    "description": "Полоса зарядки с разделителями и счётчиком оверчарджа.",
+    "size": 37667,
     "target_package": "c7a706fb_73c25aca_1d924",
-    "sha256": "790d4d61aad6409f88ece1f0ef71816850d8eae534ea7d189c0e2ccca2405b17"
+    "sha256": "b0f333554158a5544506b0861a227595f908324e83d3a7e4a17091134e77851e"
   }
 ]
