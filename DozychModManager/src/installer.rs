@@ -99,7 +99,14 @@ pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
         before,
         after: digest(next.as_bytes()),
     };
-    // SNAPSHOT
+    for item in fs::read_dir(home.join("mods"))? {
+        let p = item?.path().join("backup.json");
+        if p.try_exists()? {
+            let prev: Change = serde_json::from_slice(&fs::read(p)?)?;
+            check(prev.client != c.client)?;
+        }
+    }
+    crate::backup::save(home, index, &c.before)?;
     atomic(&journal, &serde_json::to_vec(&c)?, false)?;
     atomic(&dest, &bytes, false)?;
     commit(index, &next, &c.before)

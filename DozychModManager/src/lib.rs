@@ -82,3 +82,4 @@ pub mod manifest;
 pub mod library;
 pub mod installer;
 pub mod mapper;
+pub mod backup;

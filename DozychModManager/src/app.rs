@@ -135,7 +135,22 @@ impl App {
             });
         }
         ui.separator();
-        // RESTORE
+        if let Some(i) = &index {
+            if ui.button("Восстановить индекс до установки").clicked()
+            {
+                self.confirm = true;
+            }
+            if self.confirm {
+                ui.label("Заменить весь индекс последней копией? Более поздние изменения будут потеряны.");
+                if ui.button("Подтвердить восстановление").clicked() {
+                    self.confirm = false;
+                    self.result(home, dozych_mod_manager::backup::restore(home, i));
+                }
+                if ui.button("Отмена").clicked() {
+                    self.confirm = false;
+                }
+            }
+        }
         ui.label(&self.status);
         Ok(())
     }
