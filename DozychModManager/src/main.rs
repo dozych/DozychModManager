@@ -4,6 +4,7 @@
 use std::{env, path::{Path, PathBuf}};
 
 mod app;
+mod remote;
 mod catalog;
 use catalog::*;
 use dozych_mod_manager::{Library, locate_index};
@@ -294,8 +295,8 @@ fn log(&mut self,s:String){
 }
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([870.0, 620.0])
-            .with_min_inner_size([640.0, 470.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([980.0, 690.0])
+            .with_min_inner_size([760.0, 540.0]),
         ..Default::default()
     };
     eframe::run_native("Dozych TERA Mod Manager", options, Box::new(|cc| {
@@ -334,4 +335,5 @@ fn thumbnail(p:&Path)->Result<egui::ColorImage,Box<dyn std::error::Error>>{
  let pixels=reader.decode()?.thumbnail(320,180).to_rgba8();
  Ok(egui::ColorImage::from_rgba_unmultiplied([pixels.width() as usize,pixels.height() as usize],pixels.as_raw()))
 }
+
 
