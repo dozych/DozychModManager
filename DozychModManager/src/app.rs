@@ -20,12 +20,12 @@ fn pick(folder: bool) -> Option<String> {
 
 use crate::remote;
 use egui::{Align, Color32 as C, Frame, Layout, RichText as R, Ui, vec2};
-const WHITE: C = C::from_rgb(240, 242, 252);
-const MUTED: C = C::from_rgb(163, 169, 193);
-const ACCENT: C = C::from_rgb(184, 164, 255);
+const WHITE: C = C::from_rgb(239, 246, 246);
+const MUTED: C = C::from_rgb(164, 181, 190);
+const ACCENT: C = C::from_rgb(102, 226, 191);
 const MINT: C = C::from_rgb(111, 224, 190);
-const DARK: C = C::from_rgb(19, 20, 30);
-const TILE: C = C::from_rgb(33, 35, 50);
+const DARK: C = C::from_rgb(12, 17, 21);
+const TILE: C = C::from_rgb(24, 33, 38);
 fn button(ui: &mut Ui, label: &str, primary: bool) -> bool {
     ui.add(
         egui::Button::new(R::new(label).size(14.).strong().color(if primary {
@@ -36,7 +36,7 @@ fn button(ui: &mut Ui, label: &str, primary: bool) -> bool {
         .fill(if primary {
             ACCENT
         } else {
-            C::from_rgb(53, 56, 77)
+            C::from_rgb(34, 48, 55)
         })
         .corner_radius(8)
         .min_size(vec2(0., 34.)),
@@ -67,6 +67,12 @@ fn icon(ui: &mut Ui, color: C, size: f32) {
     }
 }
 struct Row {
+    id: String,
+    author: String,
+    description: String,
+    size: u64,
+    images: Vec<PathBuf>,
+    catalog: Option<remote::Item>,
     name: String,
     version: String,
     target: String,
@@ -81,6 +87,13 @@ enum Job {
 #[derive(Default)]
 pub struct App {
     client: String,
+    selected: Option<String>,
+    slide: usize,
+    other_query: String,
+    image_job: Option<(
+        PathBuf,
+        std::thread::JoinHandle<io::Result<egui::ColorImage>>,
+    )>,
     target: String,
     source: String,
     status: String,
@@ -102,6 +115,8 @@ impl App {
             .unwrap_or_default();
         let mut a = Self {
             client,
+            selected: std::env::args_os()
+                .find_map(|s| s.to_str()?.strip_prefix("--mod=").map(str::to_owned)),
             installed: std::env::args_os().any(|a| a == "--installed"),
             ..Default::default()
         };
@@ -137,6 +152,23 @@ impl App {
             let Ok(m) = library::load(&dir) else { continue };
             ids.insert(m.id.to_lowercase());
             rows.push(Row {
+                id: m.id.clone(),
+                author: m.author,
+                description: m.description,
+                size: dir
+                    .join("payload.gpk")
+                    .metadata()
+                    .map(|m| m.len())
+                    .unwrap_or_default(),
+                images: std::iter::once(dir.join("preview.png"))
+                    .chain((1..=5).map(|i| dir.join(format!("screenshot{i}.png"))))
+                    .filter(|p| p.is_file())
+                    .collect(),
+                catalog: self
+                    .online
+                    .iter()
+                    .find(|item| item.id == m.id && item.version == m.version)
+                    .cloned(),
                 name: m.name,
                 version: m.version,
                 target: m.target_package,
@@ -148,6 +180,12 @@ impl App {
         for m in &self.online {
             if !ids.contains(&m.id.to_lowercase()) {
                 rows.push(Row {
+                    id: m.id.clone(),
+                    author: m.author.clone(),
+                    description: m.description.clone(),
+                    size: m.size,
+                    images: vec![],
+                    catalog: Some(m.clone()),
                     name: m.name.clone(),
                     version: m.version.clone(),
                     target: m.target_package.clone(),
@@ -176,7 +214,7 @@ impl App {
                 Job::Catalog(Err(_)) => self.network = "Каталог недоступен".into(),
                 Job::Install(r) => {
                     self.downloading = false;
-                    self.installed = r.is_ok();
+                    self.switch(r.is_ok());
                     self.query.clear();
                     self.result(h, r, "Мод установлен");
                 }
@@ -195,97 +233,65 @@ impl App {
             self.target.clear();
         }
         let index = locate_index(Path::new(&self.client)).ok();
+        let previous = self.client.clone();
         let rows = self.rows(h)?;
+        let count = rows.iter().filter(|r| r.active).count();
         ui.horizontal(|ui| {
-            icon(ui, ACCENT, 44.);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.;
-                ui.label(R::new("Dozych").size(21.).strong().color(WHITE));
-                ui.label(R::new("PHOENIX   /   MOD MANAGER").size(10.).color(ACCENT));
-            });
+            ui.set_height(52.);
+            logo(ui);
+            ui.add_space(if ui.available_width() > 780. { 68. } else { 8. });
+            for (active, title, n) in [
+                (true, "Установленные", count),
+                (false, "Доступные", rows.len() - count),
+            ] {
+                if !active {
+                    ui.add_space(20.);
+                }
+                let chosen = active == self.installed;
+                let r = ui.add(
+                    egui::Button::new(
+                        R::new(format!("{title}   {n}"))
+                            .size(16.)
+                            .strong()
+                            .color(if chosen { ACCENT } else { MUTED }),
+                    )
+                    .frame(false)
+                    .min_size(vec2(0., 48.)),
+                );
+                if chosen {
+                    ui.painter().line_segment(
+                        [r.rect.left_bottom(), r.rect.right_bottom()],
+                        egui::Stroke::new(3., ACCENT),
+                    );
+                }
+                if r.clicked() {
+                    self.switch(active);
+                }
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_enabled_ui(!busy, |ui| {
-                    if button(ui, "+   Импорт мода", true)
-                        && let Some(s) = pick(false)
-                    {
-                        self.source = s;
-                        self.target.clear();
+                    if button(ui, "Копии", false) && index.is_some() {
+                        self.confirm = !self.confirm;
                     }
-                    if button(ui, "Папка клиента", false)
+                    if button(ui, "Папка игры", false)
                         && let Some(s) = pick(true)
                     {
                         self.client = s;
                         self.confirm = false;
                         self.delete = None;
+                        self.selected = None;
+                        return;
+                    }
+                    if button(ui, "+  Импорт", false)
+                        && let Some(s) = pick(false)
+                    {
+                        self.source = s;
+                        self.target.clear();
                     }
                 });
-                ui.label(
-                    R::new(if index.is_some() {
-                        "●  Клиент найден"
-                    } else {
-                        "Выберите клиент"
-                    })
-                    .color(if index.is_some() { MINT } else { MUTED }),
-                )
-                .on_hover_text(&self.client);
             });
         });
-        ui.add_space(12.);
         ui.separator();
-        ui.add_space(10.);
-        ui.horizontal(|ui| {
-            ui.label(R::new("Мои моды").size(29.).strong().color(WHITE));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                Frame::new()
-                    .fill(TILE)
-                    .corner_radius(9)
-                    .inner_margin(10)
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.query)
-                                .frame(Frame::new())
-                                .desired_width(218.)
-                                .hint_text("Поиск по названию или пакету"),
-                        );
-                    });
-            });
-        });
-        let count = rows.iter().filter(|r| r.active).count();
-        ui.horizontal(|ui| {
-            for (active, title, n) in [
-                (true, "Установленные", count),
-                (false, "Доступные", rows.len() - count),
-            ] {
-                let selected = self.installed == active;
-                let r = ui.add(
-                    egui::Button::new(
-                        R::new(format!("{title}    {n}"))
-                            .size(15.)
-                            .color(if selected { ACCENT } else { MUTED }),
-                    )
-                    .frame(false)
-                    .min_size(vec2(135., 38.)),
-                );
-                if selected {
-                    ui.painter().line_segment(
-                        [r.rect.left_bottom(), r.rect.right_bottom()],
-                        egui::Stroke::new(2., ACCENT),
-                    );
-                }
-                if r.clicked() {
-                    self.installed = active;
-                    self.delete = None;
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.job.is_some() {
-                    ui.spinner();
-                } else if ui.link("Обновить").clicked() {
-                    self.refresh();
-                }
-                ui.colored_label(MUTED, &self.network);
-            });
-        });
         ui.add_space(6.);
         if !self.source.is_empty() {
             card().show(ui, |ui| {
@@ -309,7 +315,7 @@ impl App {
                     if button(ui, "Добавить в библиотеку", true) {
                         let r = library::import(h, Path::new(&self.source), self.target.trim());
                         if r.is_ok() {
-                            self.installed = false;
+                            self.switch(false);
                             self.source.clear();
                             self.query.clear();
                         }
@@ -347,6 +353,46 @@ impl App {
                 }
             });
         }
+        if previous != self.client {
+            return Ok(());
+        }
+        let detail = self.selected.is_some();
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.close();
+        }
+        ui.horizontal(|ui| {
+            if detail {
+                if button(ui, "←  Назад", false) {
+                    self.close();
+                }
+            } else {
+                ui.label(
+                    R::new(if self.installed {
+                        "Установленные"
+                    } else {
+                        "Доступные"
+                    })
+                    .size(28.)
+                    .strong()
+                    .color(WHITE),
+                );
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                Frame::new()
+                    .fill(TILE)
+                    .corner_radius(6)
+                    .inner_margin(10)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.query)
+                                .frame(Frame::new())
+                                .desired_width(265.)
+                                .hint_text(R::new("Поиск по названию или пакету").color(MUTED)),
+                        );
+                    });
+            });
+        });
+        ui.add_space(8.);
         let query = self.query.trim().to_lowercase();
         let visible: Vec<_> = rows
             .iter()
@@ -356,190 +402,566 @@ impl App {
                         || r.target.to_lowercase().contains(&query))
             })
             .collect();
-        let height = (ui.available_height() - 58.).max(95.);
-        egui::ScrollArea::vertical()
-            .id_salt(self.installed)
-            .max_height(height)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if visible.is_empty() {
-                    card().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
+
+        let height = (ui.available_height() - 54.).max(95.);
+        if let Some(row) = rows
+            .iter()
+            .find(|r| r.active == self.installed && self.selected.as_ref() == Some(&r.id))
+        {
+            ui.horizontal_top(|ui| {
+                let width = (ui.available_width() * 0.29).clamp(212., 310.);
+                ui.allocate_ui_with_layout(
+                    vec2(width, height),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("left")
+                            .max_height(height)
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                if visible.is_empty() {
+                                    ui.colored_label(MUTED, "Ничего не найдено");
+                                }
+                                for item in &visible {
+                                    if item_link(ui, item, ui.available_width(), item.id == row.id)
+                                    {
+                                        self.select(item);
+                                    }
+                                }
+                            });
+                    },
+                );
+                ui.add_space(16.);
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), height),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt(("details", &row.id))
+                            .max_height(height)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                self.gallery(ui, row, (height * 0.49).clamp(135., 250.));
+                                ui.add_space(6.);
+                                ui.add(
+                                    egui::Label::new(
+                                        R::new(&row.name).size(28.).strong().color(WHITE),
+                                    )
+                                    .wrap(),
+                                );
+                                let cat = row.catalog.as_ref();
+                                let author = if row.author.is_empty() {
+                                    cat.map(|c| c.author.as_str()).unwrap_or_default()
+                                } else {
+                                    &row.author
+                                };
+                                let desc = if row.description.is_empty() {
+                                    cat.map(|c| c.description.as_str()).unwrap_or_default()
+                                } else {
+                                    &row.description
+                                };
+                                let author = if author.is_empty() {
+                                    "не указан"
+                                } else {
+                                    author
+                                };
+                                ui.colored_label(
+                                    MUTED,
+                                    format!(
+                                        "Версия {}    /    Автор {}    /    {}",
+                                        row.version,
+                                        author,
+                                        row.origin()
+                                    ),
+                                );
+                                ui.label(
+                                    R::new(if desc.is_empty() {
+                                        "Описание пока не добавлено."
+                                    } else {
+                                        desc
+                                    })
+                                    .size(16.)
+                                    .color(WHITE),
+                                );
+                                ui.colored_label(MUTED, format!("Пакет    {}", row.target));
+                                ui.add_space(8.);
+                                ui.horizontal_wrapped(|ui| {
+                                    self.actions(ui, h, index.as_deref(), row, false);
+                                    if row.size != 0 {
+                                        ui.colored_label(
+                                            MUTED,
+                                            format!(
+                                                "{}  ·  {}",
+                                                if row.remote.is_some() { "ZIP" } else { "GPK" },
+                                                filesize(row.size)
+                                            ),
+                                        );
+                                    }
+                                });
+                            });
+                    },
+                );
+            });
+        } else {
+            if self.job.is_none() {
+                self.selected = None;
+            }
+            egui::ScrollArea::vertical()
+                .id_salt(("list", self.installed))
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    let name_w = w - 512.;
+                    if visible.is_empty() {
                         ui.vertical_centered(|ui| {
-                            ui.add_space((height * 0.23).min(68.));
-                            icon(ui, ACCENT, 60.);
-                            ui.add_space(6.);
-                            let (title, hint) = if !query.is_empty() {
-                                (
-                                    "Ничего не найдено",
-                                    "Попробуйте другое название или идентификатор пакета.",
-                                )
-                            } else if self.installed {
-                                (
-                                    "Нет установленных модов",
-                                    "Выберите мод во вкладке «Доступные».",
-                                )
-                            } else {
-                                (
-                                    "Добавьте первый мод",
-                                    "Перетащите ZIP или GPK в окно или выберите «Импорт мода».",
-                                )
-                            };
-                            ui.label(R::new(title).size(21.).strong().color(WHITE));
-                            ui.colored_label(MUTED, hint);
+                            ui.add_space(40.);
+                            icon(ui, ACCENT, 54.);
+                            ui.label(
+                                R::new(if !query.is_empty() {
+                                    "Ничего не найдено"
+                                } else if self.installed {
+                                    "Нет установленных модов"
+                                } else if self.job.is_some() {
+                                    "Загрузка каталога…"
+                                } else {
+                                    "Нет доступных модов"
+                                })
+                                .size(22.)
+                                .color(WHITE),
+                            );
                             if !query.is_empty() {
                                 if button(ui, "Сбросить поиск", false) {
                                     self.query.clear();
                                 }
-                            } else if self.installed && button(ui, "К доступным модам", true)
-                            {
-                                self.installed = false;
-                            }
-                            ui.add_space(26.);
-                        });
-                    });
-                }
-                for row in visible {
-                    ui.push_id((&row.name, &row.target, &row.dir), |ui| {
-                        card().show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                let tex = row.dir.as_ref().and_then(|d| {
-                                    let path = d.join("preview.png");
-                                    self.previews
-                                        .entry(path.clone())
-                                        .or_insert_with(|| {
-                                            crate::thumbnail(&path).ok().map(|img| {
-                                                ui.ctx().load_texture(
-                                                    path.to_string_lossy(),
-                                                    img,
-                                                    Default::default(),
-                                                )
-                                            })
-                                        })
-                                        .as_ref()
-                                });
-                                if let Some(t) = tex {
-                                    ui.add(
-                                        egui::Image::new(t)
-                                            .fit_to_exact_size(vec2(80., 52.))
-                                            .corner_radius(7),
-                                    );
-                                } else {
-                                    icon(ui, if row.active { MINT } else { ACCENT }, 52.);
+                            } else if self.installed {
+                                if button(ui, "К доступным модам", true) {
+                                    self.switch(false);
                                 }
-                                ui.allocate_ui(vec2(ui.available_width() - 265., 52.), |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                R::new(&row.name).size(18.).strong().color(WHITE),
-                                            )
-                                            .truncate(),
-                                        );
-                                        ui.add(
-                                            egui::Label::new(
-                                                R::new(format!(
-                                                    "{}    ·    v{}    ·    {}",
-                                                    if row.active {
-                                                        "Включён"
-                                                    } else if row.remote.is_some() {
-                                                        "GitHub"
-                                                    } else {
-                                                        "В библиотеке"
-                                                    },
-                                                    row.version,
-                                                    row.target
-                                                ))
-                                                .color(if row.active { MINT } else { MUTED }),
-                                            )
-                                            .truncate(),
-                                        )
-                                        .on_hover_text(&row.target);
-                                    });
-                                });
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.add_enabled_ui(!busy && index.is_some(), |ui| {
-                                        if let Some(dir) = &row.dir {
-                                            if self.delete.as_ref() == Some(dir) {
-                                                if button(ui, "Отмена", false) {
-                                                    self.delete = None;
-                                                }
-                                                if button(ui, "Да, удалить", false)
-                                                    && let Some(i) = &index
-                                                {
-                                                    self.result(
-                                                        h,
-                                                        installer::remove(i, dir),
-                                                        "Мод удалён",
-                                                    );
-                                                    self.previews.remove(&dir.join("preview.png"));
-                                                    self.delete = None;
-                                                }
-                                            } else {
-                                                if button(ui, "Удалить", false) {
-                                                    self.delete = Some(dir.clone());
-                                                }
-                                                if button(
-                                                    ui,
-                                                    if row.active {
-                                                        "Отключить"
-                                                    } else {
-                                                        "Установить"
-                                                    },
-                                                    !row.active,
-                                                ) && let Some(i) = &index
-                                                {
-                                                    let r = if row.active {
-                                                        installer::disable(i, dir)
-                                                    } else {
-                                                        installer::enable(i, dir)
-                                                    };
-                                                    self.result(
-                                                        h,
-                                                        r,
-                                                        if row.active {
-                                                            "Мод отключён"
-                                                        } else {
-                                                            "Мод установлен"
-                                                        },
-                                                    );
-                                                }
-                                            }
-                                        } else if self.job.is_none()
-                                            && button(ui, "Скачать и установить", true)
-                                            && let (Some(m), Some(i)) =
-                                                (row.remote.clone(), index.clone())
-                                        {
-                                            let home = h.to_owned();
-                                            self.downloading = true;
-                                            self.status = "Скачивание и проверка мода…".into();
-                                            self.job = Some(std::thread::spawn(move || {
-                                                Job::Install(
-                                                    remote::download(&home, &m).and_then(|dir| {
-                                                        installer::enable(&i, &dir)
-                                                    }),
-                                                )
-                                            }));
-                                        }
-                                    });
-                                });
-                            });
+                            } else {
+                                ui.colored_label(MUTED, "Добавьте ZIP или GPK через «Импорт».");
+                            }
                         });
+                        return;
+                    }
+                    ui.horizontal(|ui| {
+                        cell(ui, "МОД", name_w, true);
+                        cell(ui, "ВЕРСИЯ", 98., true);
+                        cell(ui, "ИСТОЧНИК", 124., true);
+                        cell(
+                            ui,
+                            if self.installed {
+                                "УПРАВЛЕНИЕ"
+                            } else {
+                                "УСТАНОВКА"
+                            },
+                            180.,
+                            true,
+                        );
                     });
-                }
-            });
+                    ui.separator();
+                    for row in visible {
+                        ui.push_id(&row.id, |ui| {
+                            ui.horizontal(|ui| {
+                                if item_link(ui, row, name_w, false) {
+                                    self.select(row);
+                                }
+                                cell(ui, &row.version, 98., false);
+                                cell(ui, row.origin(), 124., false);
+                                self.actions(ui, h, index.as_deref(), row, true);
+                            });
+                            ui.separator();
+                        });
+                    }
+                });
+        }
         ui.separator();
         ui.horizontal(|ui| {
-            if index.is_some() && !busy && ui.link("Восстановить индекс").clicked()
-            {
-                self.confirm = true;
-            }
+            ui.colored_label(
+                if index.is_some() { MINT } else { MUTED },
+                if index.is_some() {
+                    "●  Клиент найден"
+                } else {
+                    "Укажите папку игры"
+                },
+            );
+            ui.add_sized(
+                [ui.available_width() - 310., 22.],
+                egui::Label::new(R::new(&self.client).color(MUTED)).truncate(),
+            )
+            .on_hover_text(&self.client);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.colored_label(MUTED, "Перетащите ZIP или GPK в окно");
+                if self.job.is_some() {
+                    ui.spinner();
+                } else if ui.link("Обновить").clicked() {
+                    self.refresh();
+                }
+                ui.colored_label(MUTED, &self.network);
             });
         });
         Ok(())
     }
+    fn close(&mut self) {
+        self.selected = None;
+        self.slide = 0;
+        self.delete = None;
+    }
+    fn select(&mut self, r: &Row) {
+        self.close();
+        self.selected = Some(r.id.clone());
+    }
+    fn switch(&mut self, active: bool) {
+        self.close();
+        if active != self.installed {
+            std::mem::swap(&mut self.other_query, &mut self.query);
+            self.installed = active;
+        }
+    }
+    fn actions(&mut self, ui: &mut Ui, h: &Path, index: Option<&Path>, row: &Row, list: bool) {
+        ui.add_enabled_ui(!self.downloading && index.is_some(), |ui| {
+            let Some(i) = index else {
+                ui.colored_label(MUTED, "Нет клиента");
+                return;
+            };
+            if let Some(dir) = &row.dir {
+                if self.delete.as_ref() == Some(dir) {
+                    if button(ui, "Да, удалить", false) {
+                        let res = installer::remove(i, dir);
+                        if res.is_ok() {
+                            self.close();
+                            self.previews.retain(|p, _| !p.starts_with(dir));
+                        }
+                        self.result(h, res, "Мод удалён");
+                    }
+                    if button(ui, "Отмена", false) {
+                        self.delete = None;
+                    }
+                } else {
+                    let toggle = if list && row.active {
+                        let (r, response) =
+                            ui.allocate_exact_size(vec2(48., 26.), egui::Sense::click());
+                        ui.painter().rect_filled(
+                            r,
+                            13,
+                            if response.hovered() { WHITE } else { ACCENT },
+                        );
+                        ui.painter()
+                            .circle_filled(r.right_center() - vec2(13., 0.), 9., DARK);
+                        response.on_hover_text("Отключить мод").clicked()
+                    } else {
+                        button(
+                            ui,
+                            if row.active {
+                                "Отключить"
+                            } else {
+                                "Установить"
+                            },
+                            !row.active,
+                        )
+                    };
+                    if toggle {
+                        let result = if row.active {
+                            installer::disable(i, dir)
+                        } else {
+                            installer::enable(i, dir)
+                        };
+                        if result.is_ok() {
+                            self.close();
+                        }
+                        self.result(
+                            h,
+                            result,
+                            if row.active {
+                                "Мод отключён"
+                            } else {
+                                "Мод установлен"
+                            },
+                        );
+                    }
+                    if button(ui, "Удалить", false) {
+                        self.delete = Some(dir.clone());
+                    }
+                }
+            } else if self.job.is_none()
+                && button(ui, "Скачать и установить", true)
+                && let Some(m) = row.remote.clone()
+            {
+                let home = h.to_owned();
+                let i = i.to_owned();
+                self.downloading = true;
+                self.status = "Скачивание и проверка мода…".into();
+                self.job = Some(std::thread::spawn(move || {
+                    Job::Install(
+                        remote::download(&home, &m).and_then(|dir| installer::enable(&i, &dir)),
+                    )
+                }));
+            }
+        });
+    }
+    fn gallery(&mut self, ui: &mut Ui, r: &Row, height: f32) {
+        if self
+            .image_job
+            .as_ref()
+            .is_some_and(|(_, j)| j.is_finished())
+        {
+            let (key, j) = self.image_job.take().unwrap();
+            let tex = j.join().ok().and_then(Result::ok).map(|img| {
+                ui.ctx()
+                    .load_texture(key.to_string_lossy(), img, Default::default())
+            });
+            self.previews.insert(key, tex);
+        }
+        let n = r.images.len() + r.catalog.as_ref().map_or(0, |m| m.screenshots as usize);
+        self.slide = self.slide.min(n.saturating_sub(1));
+        let key = if let Some(path) = r.images.get(self.slide) {
+            self.previews.entry(path.clone()).or_insert_with(|| {
+                crate::thumbnail(path).ok().map(|img| {
+                    ui.ctx()
+                        .load_texture(path.to_string_lossy(), img, Default::default())
+                })
+            });
+            path.clone()
+        } else {
+            let number = self.slide + 1 - r.images.len();
+            let k = PathBuf::from(format!("catalog/{}-{number}.png", r.id));
+            if n > 0 && !self.previews.contains_key(&k) && self.image_job.is_none() {
+                let id = r.catalog.as_ref().unwrap().id.clone();
+                self.image_job = Some((
+                    k.clone(),
+                    std::thread::spawn(move || remote::screenshot(&id, number)),
+                ));
+            }
+            k
+        };
+        if self.image_job.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 7, TILE);
+        if let Some(Some(tex)) = self.previews.get(&key) {
+            let s = tex.size_vec2();
+            let scale = (rect.width() / s.x).min(rect.height() / s.y);
+            p.image(
+                tex.id(),
+                egui::Rect::from_center_size(rect.center(), s * scale),
+                egui::Rect::from_min_max(egui::pos2(0., 0.), egui::pos2(1., 1.)),
+                WHITE,
+            );
+        } else if r.id == "ChargeBarDozych" && n == 0 {
+            p.rect_filled(rect, 7, C::from_rgb(46, 29, 33));
+            let c = rect.center();
+            for rad in [65., 74., 111., 154., 202., 250.] {
+                p.circle_stroke(c, rad, egui::Stroke::new(1., C::from_rgb(98, 58, 51)));
+            }
+            let w = rect.width() * 0.32;
+            for side in [-1., 1.] {
+                let point = |x: f32, y: f32| c + vec2(x * w * side, y * height);
+                for j in 0..3 {
+                    let y = j as f32 * 0.095;
+                    p.add(egui::Shape::convex_polygon(
+                        vec![
+                            point(0., -0.16 + y),
+                            point(1.34 - y * 2., -0.37 + y * 2.7),
+                            point(0.90 - y, -0.05 + y * 1.35),
+                            point(0., 0.02 + y),
+                        ],
+                        C::from_rgb(139 - j * 12, 64 - j * 5, 46),
+                        egui::Stroke::NONE,
+                    ));
+                }
+            }
+            let bar = egui::Rect::from_center_size(c, vec2(w * 2. + 10., 34.));
+            p.rect_filled(bar, 3, DARK);
+            p.rect_stroke(
+                bar,
+                3,
+                egui::Stroke::new(1., C::from_rgb(255, 195, 129)),
+                egui::StrokeKind::Inside,
+            );
+            for j in 0..24 {
+                let x = c.x - w + j as f32 * w / 12.;
+                let y = c.y;
+                p.add(egui::Shape::convex_polygon(
+                    vec![
+                        egui::pos2(x + 4., y - 10.),
+                        egui::pos2(x + w / 12. - 1., y - 10.),
+                        egui::pos2(x + w / 12. - 5., y + 10.),
+                        egui::pos2(x, y + 10.),
+                    ],
+                    if j < 14 {
+                        C::from_rgb(224, 111, 59)
+                    } else if j < 18 {
+                        C::from_rgb(255, 204, 120)
+                    } else {
+                        C::from_rgb(90, 68, 66)
+                    },
+                    egui::Stroke::NONE,
+                ));
+            }
+            p.text(
+                rect.left_bottom() + vec2(12., -10.),
+                egui::Align2::LEFT_BOTTOM,
+                "Эскиз шкалы",
+                egui::FontId::proportional(13.),
+                WHITE,
+            );
+        } else {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                if n == 0 {
+                    "Превью не добавлено"
+                } else if self.image_job.is_some() {
+                    "Загрузка…"
+                } else {
+                    "Не удалось загрузить превью"
+                },
+                egui::FontId::proportional(16.),
+                MUTED,
+            );
+        }
+        if n > 1 {
+            ui.horizontal(|ui| {
+                if button(ui, "Назад по галерее", false) {
+                    self.slide = (self.slide + n - 1) % n;
+                }
+                ui.label(format!("{} / {}", self.slide + 1, n));
+                if button(ui, "Следующий снимок", false) {
+                    self.slide = (self.slide + 1) % n;
+                }
+            });
+        }
+    }
+}
+fn filesize(n: u64) -> String {
+    if n >= 1048576 {
+        format!("{:.1} МБ", n as f64 / 1048576.)
+    } else {
+        format!("{} КБ", n.div_ceil(1024))
+    }
+}
+impl Row {
+    fn origin(&self) -> &str {
+        if self.catalog.is_some() {
+            "GitHub"
+        } else {
+            "Локально"
+        }
+    }
+}
+fn logo(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(176., 46.), egui::Sense::hover());
+    let p = ui.painter();
+    let poly = |ps: &[(f32, f32)], color| {
+        p.add(egui::Shape::convex_polygon(
+            ps.iter().map(|(x, y)| r.min + vec2(*x, *y)).collect(),
+            color,
+            egui::Stroke::NONE,
+        ));
+    };
+    poly(&[(0., 3.), (30., 3.), (26., 13.), (8., 13.)], ACCENT);
+    poly(&[(29., 3.), (46., 19.), (32., 20.), (25., 13.)], ACCENT);
+    poly(&[(46., 19.), (26., 43.), (21., 33.), (32., 19.)], ACCENT);
+    poly(&[(8., 33.), (23., 33.), (27., 43.), (0., 43.)], ACCENT);
+    poly(&[(0., 18.), (20., 18.), (13., 27.), (0., 27.)], WHITE);
+    p.text(
+        r.min + vec2(59., 0.),
+        egui::Align2::LEFT_TOP,
+        "DOZYCH",
+        egui::FontId::proportional(21.),
+        WHITE,
+    );
+    p.text(
+        r.min + vec2(60., 27.),
+        egui::Align2::LEFT_TOP,
+        "MOD MANAGER",
+        egui::FontId::proportional(12.),
+        MUTED,
+    );
+}
+fn cell(ui: &mut Ui, text: &str, w: f32, head: bool) {
+    let (r, _) = ui.allocate_exact_size(vec2(w, 24.), egui::Sense::hover());
+    ui.painter_at(r).text(
+        r.left_center(),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(if head { 12. } else { 15. }),
+        if head { MUTED } else { WHITE },
+    );
+}
+fn item_link(ui: &mut Ui, r: &Row, w: f32, selected: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(w, 69.), egui::Sense::click());
+    let p = ui.painter_at(rect);
+    if selected || response.hovered() || response.has_focus() {
+        p.rect_filled(
+            rect,
+            6,
+            if selected {
+                C::from_rgb(23, 56, 49)
+            } else {
+                TILE
+            },
+        );
+    }
+    let c = rect.left_center() + vec2(29., 0.);
+    p.rect_filled(
+        egui::Rect::from_center_size(c, vec2(42., 42.)),
+        8,
+        C::from_rgb(24, 52, 48),
+    );
+    if r.id == "ChargeBarDozych" {
+        let pts = [
+            (2., -13.),
+            (-9., 2.),
+            (0., 2.),
+            (-2., 13.),
+            (9., -3.),
+            (1., -3.),
+            (2., -13.),
+        ];
+        p.add(egui::Shape::line(
+            pts.iter().map(|(x, y)| c + vec2(*x, *y)).collect(),
+            egui::Stroke::new(1.7, ACCENT),
+        ));
+    } else {
+        p.text(
+            c,
+            egui::Align2::CENTER_CENTER,
+            r.name.chars().next().unwrap_or('?'),
+            egui::FontId::proportional(20.),
+            ACCENT,
+        );
+    }
+    p.text(
+        c + vec2(34., -11.),
+        egui::Align2::LEFT_CENTER,
+        &r.name,
+        egui::FontId::proportional(17.),
+        if selected || response.hovered() {
+            ACCENT
+        } else {
+            WHITE
+        },
+    );
+    p.text(
+        c + vec2(34., 12.),
+        egui::Align2::LEFT_CENTER,
+        if r.id == "ChargeBarDozych" {
+            "Шкала заряда"
+        } else {
+            &r.target
+        },
+        egui::FontId::proportional(13.),
+        MUTED,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(&r.name)
+        .clicked()
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
@@ -556,4 +978,82 @@ impl eframe::App for App {
             }
         });
     }
+}
+#[test]
+fn browse_and_manage() -> io::Result<()> {
+    use egui::{Event, Modifiers, PointerButton, Pos2};
+    let tmp = tempfile::tempdir()?;
+    let h = tmp.path().to_owned();
+    let cooked = h.join("CookedPC");
+    fs::create_dir(&cooked)?;
+    let index = cooked.join("CompositePackageMapper.dat");
+    dozych_mod_manager::mapper::encrypt_mapper(&index, b"A?X,X,0,2,|Y,Y,2,4,|!")?;
+    let base = fs::read(&index)?;
+    for (name, key, b) in [("Alpha", "X", 1), ("Beta", "Y", 2)] {
+        let p = h.join(format!("{name}.gpk"));
+        fs::write(&p, [193, 131, 42, 158, b])?;
+        library::import(&h, &p, key)?;
+    }
+    let ctx = egui::Context::default();
+    let mut a = App {
+        client: h.to_string_lossy().into(),
+        ..Default::default()
+    };
+    let frame = |a: &mut App, events: Vec<Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(980., 690.))),
+            events,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| a.panel(ui, &h).unwrap())
+    };
+    let click = |a: &mut App, label: &str| {
+        let _ = frame(a, vec![]);
+        let out = frame(a, vec![]);
+        let pos = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .expect(label);
+        println!("Click {label} {pos:?}");
+        for pressed in [true, false] {
+            let _ = frame(
+                a,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::default(),
+                    },
+                ],
+            );
+        }
+    };
+    click(&mut a, "Alpha");
+    assert!(a.selected.is_some());
+    let first = a.selected.clone();
+    click(&mut a, "Beta");
+    assert_ne!(a.selected, first);
+    a.query = "Bet".into();
+    click(&mut a, "←  Назад");
+    assert!(a.selected.is_none());
+    assert_eq!(a.query, "Bet");
+    click(&mut a, "Beta");
+    click(&mut a, "Установить");
+    assert!(fs::read(&index)? != base);
+    click(&mut a, "Установленные   1");
+    assert!(a.installed && a.query.is_empty() && a.selected.is_none());
+    click(&mut a, "Beta");
+    click(&mut a, "Отключить");
+    assert_eq!(fs::read(index)?, base);
+    click(&mut a, "Доступные   2");
+    assert_eq!(a.query, "Bet");
+    Ok(())
 }

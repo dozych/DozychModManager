@@ -295,18 +295,19 @@ fn log(&mut self,s:String){
 }
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([980.0, 690.0])
-            .with_min_inner_size([760.0, 540.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1160.0, 720.0])
+            .with_min_inner_size([880.0, 570.0]),
         ..Default::default()
     };
-    eframe::run_native("Dozych TERA Mod Manager", options, Box::new(|cc| {
+    eframe::run_native("Dozych Mod Manager", options, Box::new(|cc| {
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = BACKGROUND;
         visuals.window_fill = SURFACE;
         visuals.extreme_bg_color = BACKGROUND;
         visuals.widgets.inactive.bg_fill = BORDER;
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(76, 69, 97);
-        visuals.selection.bg_fill = Color32::from_rgb(86, 74, 120);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(47, 70, 72);
+        visuals.selection.bg_fill = Color32::from_rgb(26, 96, 83);
+        visuals.hyperlink_color=Color32::from_rgb(102,226,191);
         cc.egui_ctx.set_visuals(visuals);
         cc.egui_ctx.style_mut_of(egui::Theme::Dark, |style| {
             style.spacing.item_spacing = egui::vec2(8.0, 8.0);
@@ -332,8 +333,6 @@ fn thumbnail(p:&Path)->Result<egui::ColorImage,Box<dyn std::error::Error>>{
  limits.max_image_height=Some(4096);
  limits.max_alloc=Some(64*1024*1024);
  reader.limits(limits);
- let pixels=reader.decode()?.thumbnail(320,180).to_rgba8();
+ let pixels=reader.decode()?.thumbnail(1200,680).to_rgba8();
  Ok(egui::ColorImage::from_rgba_unmultiplied([pixels.width() as usize,pixels.height() as usize],pixels.as_raw()))
 }
-
-

@@ -204,7 +204,16 @@ pub fn remove(index: &Path, dir: &Path) -> io::Result<()> {
     if dir.join("backup.json").try_exists()? {
         undo(index, dir)?;
     }
-    for name in ["payload.gpk", "preview.png", "manifest.json"] {
+    for name in [
+        "payload.gpk",
+        "preview.png",
+        "screenshot1.png",
+        "screenshot2.png",
+        "screenshot3.png",
+        "screenshot4.png",
+        "screenshot5.png",
+        "manifest.json",
+    ] {
         let p = dir.join(name);
         if p.try_exists()? {
             fs::remove_file(p)?;

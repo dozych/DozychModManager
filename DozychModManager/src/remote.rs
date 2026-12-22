@@ -16,6 +16,14 @@ pub struct Item {
     pub version: String,
     pub target_package: String,
     pub sha256: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub screenshots: u8,
 }
 fn ensure(ok: bool) -> io::Result<()> {
     if ok {
@@ -63,6 +71,7 @@ fn parse(bytes: &[u8]) -> io::Result<Vec<Item>> {
                 && ids.insert(m.id.to_lowercase())
                 && m.sha256.len() == 64
                 && m.sha256.bytes().all(|c| c.is_ascii_hexdigit())
+                && m.screenshots <= 6
                 && !m.name.trim().is_empty(),
         )?;
     }
@@ -123,10 +132,33 @@ fn checked_zip_enters_library() -> io::Result<()> {
         version: "1".into(),
         target_package: "Y".into(),
         sha256: digest(&zip),
+        author: String::new(),
+        description: String::new(),
+        size: 0,
+        screenshots: 0,
     };
     assert!(import(d.path(), &item, &zip).is_err());
     item.target_package = "X".into();
     let dir = import(d.path(), &item, &zip)?;
     assert_eq!(library::load(&dir)?.id, "demo");
     Ok(())
+}
+
+pub fn screenshot(id: &str, n: usize) -> io::Result<eframe::egui::ColorImage> {
+    let bytes = fetch(&format!("{id}-{n}.png"), 8388608)?;
+    let mut r = image::ImageReader::with_format(io::Cursor::new(bytes), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    r.limits(limits);
+    let pixels = r
+        .decode()
+        .map_err(io::Error::other)?
+        .thumbnail(1200, 680)
+        .to_rgba8();
+    Ok(eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [pixels.width() as usize, pixels.height() as usize],
+        pixels.as_raw(),
+    ))
 }

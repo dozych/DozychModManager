@@ -39,6 +39,12 @@ pub fn import(home: &Path, path: &Path, target: &str) -> io::Result<PathBuf> {
         };
         let json = read("manifest.json", 65536)?;
         let m = Manifest::parse(&json)?;
+        for n in 1..=5 {
+            let name = format!("screenshot{n}.png");
+            if names.contains(&name) {
+                fs::write(tmp.path().join(&name), read(&name, 8388608)?)?;
+            }
+        }
         if names.contains("preview.png") {
             fs::write(
                 tmp.path().join("preview.png"),
