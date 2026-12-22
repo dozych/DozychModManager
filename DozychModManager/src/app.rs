@@ -100,6 +100,8 @@ pub struct App {
     query: String,
     installed: bool,
     confirm: bool,
+    contact: bool,
+    copied: bool,
     delete: Option<PathBuf>,
     online: Vec<remote::Item>,
     network: String,
@@ -357,7 +359,7 @@ impl App {
             return Ok(());
         }
         let detail = self.selected.is_some();
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !self.contact && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.close();
         }
         ui.horizontal(|ui| {
@@ -586,11 +588,21 @@ impl App {
                     "Укажите папку игры"
                 },
             );
-            ui.add_sized(
-                [ui.available_width() - 310., 22.],
-                egui::Label::new(R::new(&self.client).color(MUTED)).truncate(),
-            )
-            .on_hover_text(&self.client);
+            ui.separator();
+            if ui.link(R::new("Написать автору").color(ACCENT)).clicked() {
+                self.contact = true;
+                self.copied = false;
+            }
+            ui.separator();
+            let path_w = (ui.available_width() - 310.).max(40.);
+            ui.allocate_ui_with_layout(
+                vec2(path_w, 22.),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add(egui::Label::new(R::new(&self.client).color(MUTED)).truncate())
+                        .on_hover_text(&self.client);
+                },
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.job.is_some() {
                     ui.spinner();
@@ -600,6 +612,50 @@ impl App {
                 ui.colored_label(MUTED, &self.network);
             });
         });
+        if self.contact {
+            let modal = egui::Modal::new(egui::Id::unique("author_contacts"))
+                .frame(card().inner_margin(24))
+                .show(ui.ctx(), |ui| {
+                    ui.set_width(344.);
+                    ui.label(R::new("Написать автору").size(23.).color(WHITE).strong());
+                    ui.add_space(6.);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(R::new("Telegram").size(15.).color(MUTED));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.hyperlink_to(
+                                R::new("t.me/dozych").size(16.).color(ACCENT),
+                                "https://t.me/dozych",
+                            );
+                        });
+                    });
+                    ui.add_space(4.);
+                    ui.horizontal(|ui| {
+                        ui.label(R::new("Discord ID").size(15.).color(MUTED));
+                        ui.label(R::new("doz.pw").color(WHITE).size(16.));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if button(
+                                ui,
+                                if self.copied {
+                                    "Скопировано"
+                                } else {
+                                    "Копировать"
+                                },
+                                false,
+                            ) {
+                                ui.ctx().copy_text("doz.pw".to_string());
+                                self.copied = true;
+                            }
+                        });
+                    });
+                    ui.separator();
+                    ui.add_space(5.);
+                    button(ui, "Закрыть", true)
+                });
+            if modal.inner || modal.should_close() {
+                self.contact = false;
+            }
+        }
         Ok(())
     }
     fn close(&mut self) {
@@ -1036,6 +1092,12 @@ fn browse_and_manage() -> io::Result<()> {
             );
         }
     };
+    click(&mut a, "Написать автору");
+    assert!(a.contact);
+    click(&mut a, "Копировать");
+    assert!(a.copied);
+    click(&mut a, "Закрыть");
+    assert!(!a.contact);
     click(&mut a, "Alpha");
     assert!(a.selected.is_some());
     let first = a.selected.clone();

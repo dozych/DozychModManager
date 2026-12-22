@@ -9,7 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow"] }
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "links", "clipboard"] }
 tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,4 +22,3 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = "symbols"
-
