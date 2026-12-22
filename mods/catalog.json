@@ -1,13 +1,13 @@
 [
   {
     "id": "ChargeBarDozych",
-    "name": "ChargeBarDozych",
-    "version": "1.0.0",
+    "name": "ChargeBar Pastel",
+    "version": "2.1.0",
     "author": "Dozych",
-    "description": "Полоса зарядки с разделителями и счётчиком оверчарджа.",
-    "size": 37667,
+    "description": "Пастельная полоса зарядки с разделителями и счётчиком оверчарджа от 1 до 4.",
+    "size": 37697,
     "target_package": "c7a706fb_73c25aca_1d924",
-    "sha256": "b0f333554158a5544506b0861a227595f908324e83d3a7e4a17091134e77851e"
+    "sha256": "109fc693a4284ccb7ba58c3cfc202f9d0dbfc12994501cbf6b513a16e4373253"
   },
   {
     "id": "GameStatAuto14",
@@ -28,25 +28,5 @@
     "target_package": "c7a706fb_f45de979_1d95a",
     "size": 98984,
     "sha256": "ec6806ed56c2932ee87708c304d1af95c471809baab4cf31e4930f1b47569508"
-  },
-  {
-    "id": "ChargeBarClassic",
-    "name": "ChargeBar Classic",
-    "version": "1.0.0",
-    "author": "Dozych",
-    "description": "Белая, жёлтая, оранжевая и красная секции шкалы зарядки с разделителями на 25%, 50% и 75%. Перед установкой отключите другой вариант ChargeBar.",
-    "target_package": "c7a706fb_73c25aca_1d924",
-    "size": 36965,
-    "sha256": "ad0e33392e69a3221fad1d591ce4575312f7bd91bf55b8d8313c5fe067bb53a2"
-  },
-  {
-    "id": "ChargeBarPastel",
-    "name": "ChargeBar Pastel 2.0",
-    "version": "2.0.0",
-    "author": "Dozych",
-    "description": "Пастельная шкала зарядки. Во время зарядки скрывает штатный фон и эффекты. Перед установкой отключите другой вариант ChargeBar.",
-    "target_package": "c7a706fb_73c25aca_1d924",
-    "size": 36912,
-    "sha256": "fa49953217d0012dae28f77698895c1194bed9905c8142fe4dfa58f8d1d25b4d"
   }
 ]
