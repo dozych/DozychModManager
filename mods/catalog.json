@@ -1,13 +1,13 @@
 [
   {
     "id": "ChargeBarDozych",
-    "name": "ChargeBar Pastel",
+    "name": "ChargeBar",
     "version": "2.1.0",
     "author": "Dozych",
     "description": "Пастельная полоса зарядки с разделителями и счётчиком оверчарджа от 1 до 4.",
-    "size": 37697,
+    "size": 37691,
     "target_package": "c7a706fb_73c25aca_1d924",
-    "sha256": "109fc693a4284ccb7ba58c3cfc202f9d0dbfc12994501cbf6b513a16e4373253"
+    "sha256": "8130cc998f29a8f86d6726326bc6393f191af7d23de0a2a16eb31068a4b7acc5"
   },
   {
     "id": "GameStatAuto14",
