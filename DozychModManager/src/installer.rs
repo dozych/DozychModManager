@@ -49,6 +49,68 @@ fn commit(index: &Path, text: &str, old: &str) -> io::Result<()> {
     tmp.persist(index)?;
     Ok(())
 }
+fn active(home: &Path, index: &Path, text: &str) -> io::Result<Vec<Change>> {
+    let client = index.canonicalize()?;
+    let mut list = Vec::new();
+    let installed: std::collections::HashSet<_> = text
+        .split_inclusive('!')
+        .filter(|s| s.starts_with("DMM_"))
+        .collect();
+    for item in fs::read_dir(home.join("mods"))? {
+        let path = item?.path().join("backup.json");
+        if path.try_exists()? {
+            let c: Change = serde_json::from_slice(&fs::read(path)?)?;
+            if c.client == client && installed.contains(c.added.as_str()) {
+                list.push(c);
+            }
+        }
+    }
+    Ok(list)
+}
+// Emit the unmodified records first, then the overrides in original record order.
+fn block(original: &str, changes: &[Change]) -> io::Result<String> {
+    let (name, records) = original
+        .split_once('?')
+        .ok_or_else(|| io::Error::other("Группа повреждена"))?;
+    let mut keep = String::new();
+    let mut overrides = String::new();
+    let mut targets = std::collections::HashMap::new();
+    for c in changes.iter().filter(|c| c.original == original) {
+        let key = c
+            .added
+            .split(',')
+            .nth(1)
+            .ok_or_else(|| io::Error::other("Запись повреждена"))?;
+        check(targets.insert(key, &c.added).is_none())?;
+    }
+    for record in records.trim_end_matches('!').split_inclusive('|') {
+        let key = record
+            .split(',')
+            .nth(1)
+            .ok_or_else(|| io::Error::other("Запись повреждена"))?;
+        if let Some(s) = targets.remove(key) {
+            overrides.push_str(s)
+        } else {
+            keep.push_str(record)
+        }
+    }
+    check(targets.is_empty())?;
+    if keep.is_empty() {
+        Ok(overrides)
+    } else {
+        Ok(format!("{name}?{keep}!{overrides}"))
+    }
+}
+fn replace_block(text: &str, from: &str, to: &str) -> io::Result<String> {
+    let mut positions = text
+        .match_indices(from)
+        .filter(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'!');
+    let (i, _) = positions
+        .next()
+        .ok_or_else(|| io::Error::other("Группа изменена"))?;
+    check(positions.next().is_none())?;
+    Ok(format!("{}{to}{}", &text[..i], &text[i + from.len()..]))
+}
 pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
     let home = dir.parent().unwrap().parent().unwrap();
     let _guard = lock(home)?;
@@ -65,15 +127,17 @@ pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
         .get(&m.target_package)
         .ok_or_else(|| io::Error::other("Цель не найдена"))?;
     let text = plain(index)?;
-    let record = format!(
-        "{},{},{},{},|",
-        e.object_path, e.composite_name, e.offset, e.size
-    );
-    let original = text
-        .split_inclusive('!')
-        .find(|s| s.starts_with(&format!("{}?", e.filename)) && s.contains(&record))
-        .ok_or_else(|| io::Error::other("Неизвестный формат"))?;
-    let remaining = original.replacen(&record, "", 1);
+    let mut changes = active(home, index, &text)?;
+    check(!e.filename.starts_with("DMM_"))?;
+    let prefix = format!("{}?", e.filename);
+    let original = changes
+        .iter()
+        .map(|c| c.original.as_str())
+        .find(|s| s.starts_with(&prefix))
+        .or_else(|| text.split_inclusive('!').find(|s| s.starts_with(&prefix)))
+        .ok_or_else(|| io::Error::other("Нет исходной группы"))?
+        .to_owned();
+    let current = block(&original, &changes)?;
     let added = format!(
         "{stem}?{},{},0,{},|!",
         e.object_path,
@@ -85,28 +149,20 @@ pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
             && !text.contains(&format!("{stem}?"))
             && text.matches(&format!(",{},", e.composite_name)).count() == 1,
     )?;
-    let remaining = if remaining.ends_with("?!") {
-        String::new()
-    } else {
-        remaining
-    };
-    let next = text.replacen(original, &format!("{remaining}{added}"), 1);
-    let c = Change {
+    changes.push(Change {
         client: index.canonicalize()?,
-        original: original.into(),
-        remaining,
+        original: original.clone(),
+        remaining: String::new(),
         added,
         before,
-        after: digest(next.as_bytes()),
-    };
-    for item in fs::read_dir(home.join("mods"))? {
-        let p = item?.path().join("backup.json");
-        if p.try_exists()? {
-            let prev: Change = serde_json::from_slice(&fs::read(p)?)?;
-            check(prev.client != c.client)?;
-        }
+        after: String::new(),
+    });
+    let next = replace_block(&text, &current, &block(&original, &changes)?)?;
+    let mut c = changes.pop().unwrap();
+    c.after = digest(next.as_bytes());
+    if changes.is_empty() {
+        crate::backup::save(home, index, &c.before)?;
     }
-    crate::backup::save(home, index, &c.before)?;
     atomic(&journal, &serde_json::to_vec(&c)?, false)?;
     atomic(&dest, &bytes, false)?;
     commit(index, &next, &c.before)
@@ -116,7 +172,7 @@ pub fn disable(index: &Path, dir: &Path) -> io::Result<()> {
     let _guard = lock(dir.parent().unwrap().parent().unwrap())?;
     undo(index, dir)
 }
-fn undo(index: &Path, dir: &Path) -> io::Result<()> {
+pub(crate) fn undo(index: &Path, dir: &Path) -> io::Result<()> {
     let journal = dir.join("backup.json");
     let c: Change = serde_json::from_slice(&fs::read(&journal)?)?;
     let m = library::load(dir)?;
@@ -126,12 +182,15 @@ fn undo(index: &Path, dir: &Path) -> io::Result<()> {
         .unwrap()
         .join(format!("DMM_{}.gpk", &digest(m.id.as_bytes())[..20]));
     let old = digest(&fs::read(index)?);
-    if old != c.before {
-        let text = plain(index)?;
-        let pair = format!("{}{}", c.remaining, c.added);
-        check(text.matches(&pair).count() == 1)?;
-        let restored = text.replacen(&pair, &c.original, 1);
+    let text = plain(index)?;
+    let mut changes = active(dir.parent().unwrap().parent().unwrap(), index, &text)?;
+    if text.contains(&c.added) {
+        let current = block(&c.original, &changes)?;
+        changes.retain(|other| other.added != c.added);
+        let restored = replace_block(&text, &current, &block(&c.original, &changes)?)?;
         commit(index, &restored, &old)?;
+    } else {
+        check(!text.contains(&format!("DMM_{}?", &digest(m.id.as_bytes())[..20])))?;
     }
     if dest.try_exists()? {
         m.verify(&fs::read(&dest)?)?;
@@ -179,5 +238,43 @@ fn lifecycle() -> io::Result<()> {
     enable(&index, &dir)?;
     remove(&index, &dir)?;
     assert_eq!(base, fs::read(index)?);
+    Ok(())
+}
+
+#[test]
+fn independent_mods() -> io::Result<()> {
+    let d = tempfile::tempdir()?;
+    let h = d.path();
+    let index = h.join("index");
+    encrypt_mapper(&index, b"A?X,X,0,2,|Y,Y,2,4,|!B?Z,Z,0,9,|!")?;
+    let base = fs::read(&index)?;
+    let mut dirs = vec![];
+    for (n, t) in ["Y", "X", "Z", "X"].iter().enumerate() {
+        let p = h.join("a.gpk");
+        fs::write(&p, [193, 131, 42, 158, n as u8])?;
+        let dir = library::import(h, &p, t)?;
+        if n == 3 {
+            assert!(enable(&index, &dir).is_err());
+            break;
+        }
+        enable(&index, &dir)?;
+        dirs.push(dir);
+    }
+    disable(&index, &dirs[0])?;
+    let m = CompositeMapperFile::open(&index)?;
+    assert_eq!(m.get("Y").unwrap().filename, "A");
+    for t in ["X", "Z"] {
+        assert!(m.get(t).unwrap().filename.starts_with("DMM_"));
+    }
+    enable(&index, &dirs[0])?;
+    crate::backup::restore(h, &index)?;
+    assert_eq!(fs::read(&index)?, base);
+    for dir in &dirs {
+        enable(&index, dir)?;
+    }
+    for i in [1, 2, 0] {
+        remove(&index, &dirs[i])?;
+    }
+    assert_eq!(fs::read(index)?, base);
     Ok(())
 }

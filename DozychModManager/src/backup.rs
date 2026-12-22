@@ -51,7 +51,21 @@ pub fn restore(home: &Path, index: &Path) -> io::Result<()> {
             .to_string_lossy()
             .ends_with(&digest(&data)),
     )?;
-    atomic(index, &data, true)
+    atomic(index, &data, true)?;
+    let mods = home.join("mods");
+    if mods.try_exists()? {
+        for item in fs::read_dir(mods)? {
+            let dir = item?.path();
+            let journal = dir.join("backup.json");
+            if journal.try_exists()? {
+                let value: serde_json::Value = serde_json::from_slice(&fs::read(journal)?)?;
+                if value["client"] == serde_json::json!(index.canonicalize()?) {
+                    crate::installer::undo(index, &dir)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 #[test]
 fn rotation() -> io::Result<()> {
