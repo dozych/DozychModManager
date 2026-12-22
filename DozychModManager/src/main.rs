@@ -5,6 +5,7 @@ use std::{env, path::{Path, PathBuf}};
 
 mod app;
 mod remote;
+mod updater;
 mod catalog;
 use catalog::*;
 use dozych_mod_manager::{Library, locate_index};

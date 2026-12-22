@@ -87,6 +87,7 @@ enum Job {
 }
 #[derive(Default)]
 pub struct App {
+    updater: crate::updater::Updater,
     client: String,
     selected: Option<String>,
     slide: usize,
@@ -125,6 +126,10 @@ impl App {
             installed: std::env::args_os().any(|a| a == "--installed"),
             ..Default::default()
         };
+        if let Ok(path) = std::env::var("DOZYCH_RESTART_CLIENT") {
+            a.client = path;
+        }
+        a.updater.start();
         a.refresh();
         a
     }
@@ -613,7 +618,9 @@ impl App {
                 self.copied = false;
             }
             ui.separator();
-            let path_w = (ui.available_width() - 310.).max(40.);
+            self.updater.link(ui);
+            ui.separator();
+            let path_w = (ui.available_width() - 320.).max(20.);
             ui.allocate_ui_with_layout(
                 vec2(path_w, 22.),
                 Layout::left_to_right(Align::Center),
@@ -625,7 +632,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.job.is_some() {
                     ui.spinner();
-                } else if ui.link("Обновить").clicked() {
+                } else if ui.link("Обновить каталог").clicked() {
                     self.refresh();
                 }
                 ui.colored_label(MUTED, &self.network);
@@ -1150,6 +1157,11 @@ fn item_link(ui: &mut Ui, r: &Row, w: f32, selected: bool) -> bool {
 }
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        self.updater.tick(ui.ctx());
+        if self.updater.installing() && ui.input(|i| i.viewport().close_requested()) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         Frame::new().fill(DARK).inner_margin(24).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             if let Some(p) = std::env::var_os("APPDATA") {
@@ -1162,6 +1174,8 @@ impl eframe::App for App {
                 ui.label("Нет доступа к папке приложения");
             }
         });
+        self.updater
+            .show(ui.ctx(), &self.client, self.installed, self.downloading);
     }
 }
 #[test]

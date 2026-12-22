@@ -33,3 +33,41 @@ jobs:
           name: DozychModManager-windows
           path: DozychModManager/target/release/*.exe
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: stable-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: DozychModManager-windows
+          path: dist
+      - name: Publish new stable versions only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content DozychModManager/Cargo.toml -Raw
+          if ($manifest -notmatch '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$') { throw 'Expected a stable version' }
+          $version = [version]$Matches[1]
+          $tag = "v$version"
+          $releases = gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName
+          if ($LASTEXITCODE) { throw 'Cannot read releases' }
+          foreach ($r in ($releases | ConvertFrom-Json)) {
+            if ($r.tagName -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -ge $version) {
+              Write-Host "Version $tag already published or superseded"
+              exit 0
+            }
+          }
+          gh release create $tag dist/DozychModManager.exe --target $env:GITHUB_SHA --latest --title "Dozych Mod Manager $tag" --generate-notes
+          if ($LASTEXITCODE) { throw 'Release failed' }
