@@ -3,6 +3,7 @@
 
 use std::{env, path::{Path, PathBuf}};
 
+mod app;
 mod catalog;
 use catalog::*;
 use dozych_mod_manager::{Library, locate_index};
@@ -318,7 +319,7 @@ fn main() -> eframe::Result {
                 cc.egui_ctx.set_fonts(fonts);
             }
         }
-        Ok(Box::new(Manager::new()))
+        if env::args_os().any(|v|v=="--legacy"){Ok(Box::new(Manager::new()))}else{Ok(Box::new(app::App::new()))}
     }))
 }
 
@@ -333,3 +334,4 @@ fn thumbnail(p:&Path)->Result<egui::ColorImage,Box<dyn std::error::Error>>{
  let pixels=reader.decode()?.thumbnail(320,180).to_rgba8();
  Ok(egui::ColorImage::from_rgba_unmultiplied([pixels.width() as usize,pixels.height() as usize],pixels.as_raw()))
 }
+
