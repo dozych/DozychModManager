@@ -78,3 +78,4 @@ impl Library {
 fn is_gpk(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gpk"))
 }
+pub mod manifest;
