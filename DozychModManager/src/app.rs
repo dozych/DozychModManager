@@ -172,7 +172,7 @@ impl App {
                 catalog: self
                     .online
                     .iter()
-                    .find(|item| item.id == m.id && item.version == m.version)
+                    .find(|item| item.id.eq_ignore_ascii_case(&m.id))
                     .cloned(),
                 name: m.name,
                 version: m.version,
@@ -251,14 +251,15 @@ impl App {
         let index = locate_index(Path::new(&self.client)).ok();
         let previous = self.client.clone();
         let rows = self.rows(h)?;
-        let count = rows.iter().filter(|r| r.active).count();
+        let count = rows.iter().filter(|r| r.in_tab(true)).count();
+        let available = rows.iter().filter(|r| r.in_tab(false)).count();
         ui.horizontal(|ui| {
             ui.set_height(52.);
             logo(ui);
             ui.add_space(if ui.available_width() > 780. { 68. } else { 8. });
             for (active, title, n) in [
                 (true, "Установленные", count),
-                (false, "Доступные", rows.len() - count),
+                (false, "Доступные", available),
             ] {
                 if !active {
                     ui.add_space(20.);
@@ -417,7 +418,7 @@ impl App {
         let visible: Vec<_> = rows
             .iter()
             .filter(|r| {
-                r.active == self.installed
+                r.in_tab(self.installed)
                     && (r.name.to_lowercase().contains(&query)
                         || r.target.to_lowercase().contains(&query))
             })
@@ -426,7 +427,7 @@ impl App {
         let height = (ui.available_height() - 54.).max(95.);
         if let Some(row) = rows
             .iter()
-            .find(|r| r.active == self.installed && self.selected.as_ref() == Some(&r.id))
+            .find(|r| r.in_tab(self.installed) && self.selected.as_ref() == Some(&r.id))
         {
             ui.horizontal_top(|ui| {
                 let width = (ui.available_width() * 0.29).clamp(212., 310.);
@@ -783,6 +784,19 @@ impl App {
         }
     }
     fn actions(&mut self, ui: &mut Ui, h: &Path, index: Option<&Path>, row: &Row, list: bool) {
+        if !self.installed
+            && row.active
+            && let Some(item) = &row.catalog
+        {
+            ui.colored_label(MINT, "Установлен");
+            if ui
+                .add_enabled_ui(self.job.is_none(), |ui| button(ui, "Скачать ZIP", false))
+                .inner
+            {
+                self.export(item.clone());
+            }
+            return;
+        }
         ui.add_enabled_ui(!self.downloading && index.is_some(), |ui| {
             let Some(i) = index else {
                 ui.colored_label(MUTED, "Нет клиента");
@@ -1009,6 +1023,13 @@ fn filesize(n: u64) -> String {
     }
 }
 impl Row {
+    fn in_tab(&self, installed: bool) -> bool {
+        if installed {
+            self.active
+        } else {
+            !self.active || self.catalog.is_some()
+        }
+    }
     fn origin(&self) -> &str {
         if self.catalog.is_some() {
             "GitHub"
@@ -1222,12 +1243,34 @@ fn browse_and_manage() -> io::Result<()> {
     click(&mut a, "Beta");
     click(&mut a, "Установить");
     assert!(fs::read(&index)? != base);
+    let beta = a.rows(&h)?.into_iter().find(|r| r.active).unwrap();
+    let mut online: remote::Item = serde_json::from_value(
+        serde_json::json!({"id":beta.id.to_uppercase(),"name":"Beta","version":"2","target_package":"Y","sha256":"0".repeat(64)}),
+    )?;
+    a.online.push(online.clone());
+    online.id = "third".into();
+    online.name = "Gamma".into();
+    a.online.push(online);
+    let rows = a.rows(&h)?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.iter().filter(|r| r.in_tab(false)).count(), 3);
+    assert_eq!(rows.iter().filter(|r| r.in_tab(true)).count(), 1);
+    click(&mut a, "Доступные   3");
+    click(&mut a, "Beta");
+    let output = frame(&mut a, vec![]);
+    let has = |label: &str| {
+        output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label))
+    };
+    assert!(has("Установлен") && has("Скачать ZIP") && !has("Установить"));
     click(&mut a, "Установленные   1");
     assert!(a.installed && a.query.is_empty() && a.selected.is_none());
     click(&mut a, "Beta");
     click(&mut a, "Отключить");
     assert_eq!(fs::read(index)?, base);
-    click(&mut a, "Доступные   2");
+    click(&mut a, "Доступные   3");
     assert_eq!(a.query, "Bet");
     Ok(())
 }
