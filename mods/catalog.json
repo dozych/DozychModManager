@@ -11,22 +11,12 @@
   },
   {
     "id": "GameStatAuto14",
-    "name": "GameStat Auto 14",
+    "name": "Gamestat",
     "version": "14.0.0",
     "author": "Dozych",
-    "description": "Часы, цветной пинг и FPS. Таймер замера пинга — 17 секунд. Включите FPS в настройках игры. Используйте только один вариант GameStat.",
+    "description": "Часы, цветной пинг и FPS. Таймер замера пинга — 17 секунд. Включите FPS в настройках игры.",
     "target_package": "c7a706fb_f45de979_1d95a",
-    "size": 99038,
-    "sha256": "fbb02c8a301700e37391a8c90401cf87072951f185e0852c9793fe3b84472261"
-  },
-  {
-    "id": "GameStatAuto13",
-    "name": "GameStat Auto 13",
-    "version": "13.0.0",
-    "author": "Dozych",
-    "description": "Часы, цветной пинг и FPS. Штатный замер пинга примерно каждые 5 секунд. Включите FPS в настройках игры. Используйте только один вариант GameStat.",
-    "target_package": "c7a706fb_f45de979_1d95a",
-    "size": 98984,
-    "sha256": "ec6806ed56c2932ee87708c304d1af95c471809baab4cf31e4930f1b47569508"
+    "size": 98992,
+    "sha256": "01a168e620c6bdd18a39989f89070f0735bc4cd1667e49086ad928c7a094c7fb"
   }
 ]
