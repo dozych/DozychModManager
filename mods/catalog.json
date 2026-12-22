@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "id": "ChargeBarDozych",
+    "name": "ChargeBarDozych",
+    "version": "1.0.0",
+    "target_package": "c7a706fb_73c25aca_1d924",
+    "sha256": "790d4d61aad6409f88ece1f0ef71816850d8eae534ea7d189c0e2ccca2405b17"
+  }
+]
