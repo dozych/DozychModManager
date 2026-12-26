@@ -18,5 +18,15 @@
     "target_package": "c7a706fb_f45de979_1d95a",
     "size": 98992,
     "sha256": "01a168e620c6bdd18a39989f89070f0735bc4cd1667e49086ad928c7a094c7fb"
+  },
+  {
+    "id": "PartyHPGreenDozych",
+    "name": "Party HP Green",
+    "version": "1.0.0",
+    "author": "Dozych",
+    "description": "Салатовая полоса HP над головой вместо синей. Фиолетовый дебафф сохраняется. Оба размера полоски. Замена по цвету, включая других персонажей с таким же синим оттенком.",
+    "target_package": "c7a706fb_90dd2e2c_3562",
+    "size": 129508,
+    "sha256": "1591bc12fa0a5b39d757dfbd7f677ad5658152052fb2d92874a0ad4e769061b3"
   }
 ]
