@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "target_package": "ffe86d35_ae98a8a2_355e",
     "author": "Dozych",
-    "description": "Phoenix • проверка D13. Бирюзовая полоса общего HP на отдельном слое. Метка D13 вместо Lv.",
-    "size": 101722,
-    "sha256": "d7f686f0f2bb8ba00a5379a6878c613af39bf8c1203dc2c87f1a205a5f584d99"
+    "description": "Phoenix • тест. D14. Высота полосы ×1,5, увеличены цифры HP, множителя и таймера.",
+    "size": 101759,
+    "sha256": "5edba7644632e58f3f27d6a471b31621c1af96c23b59d0a3ad0aa681619b3252"
   }
 ]
