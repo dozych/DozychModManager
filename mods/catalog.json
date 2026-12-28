@@ -33,11 +33,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "target_package": "c7a706fb_430a1c76_355f",
     "author": "Dozych",
-    "description": "Phoenix • Штатная логика HP, множителя и Enrage Gameforge. Высота полосы ×1,5, крупные цифры.",
-    "size": 102010,
-    "sha256": "48796018c001413a4c0fa8f17b3cf117f55067de005da76546a3d4d551d1dfd3"
+    "description": "Phoenix • Контрастная полоса HP, компактная надпись ярости и увеличенное поле таймера. От 1000 — голубой, от 11 до 999 — золотой, последние 10 секунд — коралловый.",
+    "size": 102216,
+    "sha256": "20b7e70865e55f6cd0b95a8f26dc3fcbc503335051a03174da8bddbda92fcc9c"
   }
 ]
