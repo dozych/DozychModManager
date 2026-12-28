@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.4",
-    "target_package": "ffe86d35_ae98a8a2_355e",
+    "version": "0.1.5",
+    "target_package": "c7a706fb_430a1c76_355f",
     "author": "Dozych",
-    "description": "Phoenix • тест. D14. Высота полосы ×1,5, увеличены цифры HP, множителя и таймера.",
-    "size": 101759,
-    "sha256": "5edba7644632e58f3f27d6a471b31621c1af96c23b59d0a3ad0aa681619b3252"
+    "description": "Phoenix • D15. Исправлена привязка GageBoss_dup. Для обновления старых версий нужен менеджер 0.2.4.",
+    "size": 101782,
+    "sha256": "bf93d4ef0dbe2949e3ab5d76b2ec115639991d0f5811526d934fad1c1c2b665b"
   }
 ]

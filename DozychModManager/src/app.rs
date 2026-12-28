@@ -1071,7 +1071,7 @@ fn catalog_versions() {
 }
 impl Row {
     fn update_item(&self) -> Option<&remote::Item> {
-        self.catalog.as_ref().filter(|m| self.dir.is_some() && self.id == m.id && self.target == m.target_package && newer(&m.version, &self.version))
+        self.catalog.as_ref().filter(|m| self.dir.is_some() && self.id == m.id && installer::compatible_target(&self.id, &self.target, &m.target_package) && newer(&m.version, &self.version))
     }
     fn in_tab(&self, installed: bool) -> bool {
         if installed {

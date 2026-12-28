@@ -119,12 +119,17 @@ pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
 
 // Staged in a separate library on the same volume. Keep the prior directory
 // outside mods, including user previews, even if recovery itself fails.
+pub fn compatible_target(id: &str, from: &str, to: &str) -> bool {
+    from == to || (id == "BossEnrageDozych"
+        && from == "ffe86d35_ae98a8a2_355e"
+        && to == "c7a706fb_430a1c76_355f")
+}
 pub fn update(index: &Path, dir: &Path, staged: &Path, expected: &str) -> io::Result<()> {
     let home = dir.parent().and_then(Path::parent).ok_or_else(|| io::Error::other("Invalid mod path"))?;
     let _guard = lock(home)?;
     let old = library::load(dir)?;
     let new = library::load(staged)?;
-    check(old.id == new.id && old.version == expected && old.target_package == new.target_package)?;
+    check(old.id == new.id && old.version == expected && compatible_target(&old.id, &old.target_package, &new.target_package))?;
     old.verify(&fs::read(dir.join("payload.gpk"))?)?;
     new.verify(&fs::read(staged.join("payload.gpk"))?)?;
     check(!staged.join("backup.json").try_exists()?)?;
@@ -360,5 +365,42 @@ fn update_active_mod() -> io::Result<()> {
     assert_eq!(CompositeMapperFile::open(&index)?.get("X").unwrap().size,6);
     disable(&index,&dir)?;
     assert_eq!(original, fs::read(index)?);
+    Ok(())
+}
+
+#[test]
+fn migrate_boss_texture_to_movie() -> io::Result<()> {
+    let d = tempfile::tempdir()?;
+    let home = d.path();
+    let index = home.join("index");
+    let old = "ffe86d35_ae98a8a2_355e";
+    let new = "c7a706fb_430a1c76_355f";
+    assert!(!compatible_target("Other", old, new));
+    assert!(!compatible_target("BossEnrageDozych", new, old));
+    let fixture = format!("Tex?{old}.GageBoss_I1C_dup,{old},0,12,|!UI?{new}.GageBoss_dup,{new},0,33,|!");
+    encrypt_mapper(&index, fixture.as_bytes())?;
+    let original = fs::read(&index)?;
+    let file = home.join("mod.gpk");
+    fs::write(&file, [193,131,42,158,1])?;
+    let temp = library::import(home, &file, old)?;
+    let mut m = library::load(&temp)?;
+    m.id = "BossEnrageDozych".into();
+    m.version = "0.1.2".into();
+    let dir = home.join("mods/mod-BossEnrageDozych");
+    fs::rename(&temp,&dir)?;
+    fs::write(dir.join("manifest.json"),serde_json::to_vec(&m)?)?;
+    enable(&index,&dir)?;
+    let staged = home.join("stage/mod-BossEnrageDozych");
+    fs::create_dir_all(&staged)?;
+    m.target_package = new.into();
+    m.version = "0.1.5".into();
+    fs::write(staged.join("manifest.json"),serde_json::to_vec(&m)?)?;
+    fs::copy(file, staged.join("payload.gpk"))?;
+    update(&index,&dir,&staged,"0.1.2")?;
+    let map = CompositeMapperFile::open(&index)?;
+    assert_eq!(map.get(old).unwrap().filename,"Tex");
+    assert!(map.get(new).unwrap().filename.starts_with("DMM_"));
+    disable(&index,&dir)?;
+    assert_eq!(fs::read(index)?,original);
     Ok(())
 }
