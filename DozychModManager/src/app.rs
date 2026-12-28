@@ -539,7 +539,7 @@ impl App {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let w = ui.available_width();
-                    let name_w = w - 512.;
+                    let name_w = w - if self.installed { 620. } else { 512. };
                     if visible.is_empty() {
                         ui.vertical_centered(|ui| {
                             ui.add_space(40.);
@@ -795,10 +795,10 @@ impl App {
     }
     fn actions(&mut self, ui: &mut Ui, h: &Path, index: Option<&Path>, row: &Row, list: bool) {
         if let (Some(m), Some(dir)) = (row.update_item(), row.dir.as_ref())
-            && (!self.installed || !list)
+            && self.delete.as_ref() != Some(dir)
         {
             if ui.add_enabled_ui(self.job.is_none() && index.is_some(), |ui|
-                button(ui, &format!("Обновить до {}", m.version), true)).inner
+                button(ui, &format!("↑ Обновить до {}", m.version), true)).inner
                 && let Some(i) = index
             {
                 let (home, i, dir, m, version) = (h.to_owned(), i.to_owned(), dir.clone(), m.clone(), row.version.clone());
@@ -812,7 +812,7 @@ impl App {
                     })())
                 }));
             }
-            if !self.installed { return; }
+            if !self.installed || self.downloading { return; }
         }
         if !self.installed
             && row.active
@@ -1063,6 +1063,8 @@ fn newer(remote: &str, local: &str) -> bool {
 #[test]
 fn catalog_versions() {
     assert!(newer("0.1.1","0.1.0"));
+    assert!(newer("0.1.4","0.1.2"));
+    assert!(!newer("0.1.4","0.1.4"));
     assert!(newer("1.10.0","1.9.9"));
     assert!(!newer("1.0","1"));
     assert!(!newer("1.2","1.10"));
@@ -1322,6 +1324,14 @@ fn browse_and_manage() -> io::Result<()> {
     assert!(has("Установлен") && has("Скачать ZIP") && !has("Установить"));
     click(&mut a, "Установленные   1");
     assert!(a.installed && a.query.is_empty() && a.selected.is_none());
+    a.online[0].id = beta.id.clone();
+    a.online[0].version = "2.0.0".into();
+    let has_update = |out: &egui::FullOutput| out.shapes.iter().any(|s|
+        matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "↑ Обновить до 2.0.0"));
+    let _ = frame(&mut a, vec![]);
+    assert!(has_update(&frame(&mut a, vec![])));
+    a.online[0].version = beta.version.clone();
+    assert!(!has_update(&frame(&mut a, vec![])));
     click(&mut a, "Beta");
     click(&mut a, "Отключить");
     assert_eq!(fs::read(index)?, base);
