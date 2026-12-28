@@ -33,11 +33,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "target_package": "c7a706fb_430a1c76_355f",
     "author": "Dozych",
-    "description": "Phoenix • Контрастная полоса HP, компактная надпись ярости и увеличенное поле таймера. От 1000 — голубой, от 11 до 999 — золотой, последние 10 секунд — коралловый.",
-    "size": 102216,
-    "sha256": "20b7e70865e55f6cd0b95a8f26dc3fcbc503335051a03174da8bddbda92fcc9c"
+    "description": "Скошенные края полосы HP в тон рамке. Таймер ярости меняет цвет в последние 10 секунд.",
+    "size": 102093,
+    "sha256": "ee54357916d557a3cb0b8d0e940bfec2bdab200d47f6aa1d44710343161a27c4"
   }
 ]
