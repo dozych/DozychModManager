@@ -40,6 +40,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      id-token: write
     concurrency:
       group: stable-release
       cancel-in-progress: false
@@ -51,7 +52,8 @@ jobs:
         with:
           name: DozychModManager-windows
           path: dist
-      - name: Publish new stable versions only
+      - name: Check for a new stable version
+        id: version
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,5 +71,39 @@ jobs:
               exit 0
             }
           }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - name: Authenticate publisher via OIDC
+        if: steps.version.outputs.tag != '' && vars.SIGNING_ENDPOINT != ''
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign release with Microsoft Artifact Signing
+        if: steps.version.outputs.tag != '' && vars.SIGNING_ENDPOINT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode and publish
+        if: steps.version.outputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($env:SIGNING_ENDPOINT) {
+            $sig = Get-AuthenticodeSignature dist/DozychModManager.exe
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate) { throw 'Invalid or missing Authenticode signature or timestamp' }
+          } else { Write-Warning 'Signing is not configured' }
           gh release create $tag dist/DozychModManager.exe --target $env:GITHUB_SHA --latest --title "Dozych Mod Manager $tag" --generate-notes
           if ($LASTEXITCODE) { throw 'Release failed' }
