@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.5",
+    "version": "0.1.6",
     "target_package": "c7a706fb_430a1c76_355f",
     "author": "Dozych",
-    "description": "Phoenix • D15. Исправлена привязка GageBoss_dup. Для обновления старых версий нужен менеджер 0.2.4.",
-    "size": 101782,
-    "sha256": "bf93d4ef0dbe2949e3ab5d76b2ec115639991d0f5811526d934fad1c1c2b665b"
+    "description": "Phoenix • Штатная логика HP, множителя и Enrage Gameforge. Высота полосы ×1,5, крупные цифры.",
+    "size": 102010,
+    "sha256": "48796018c001413a4c0fa8f17b3cf117f55067de005da76546a3d4d551d1dfd3"
   }
 ]
