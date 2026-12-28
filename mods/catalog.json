@@ -28,5 +28,15 @@
     "target_package": "c7a706fb_90dd2e2c_3562",
     "size": 129508,
     "sha256": "1591bc12fa0a5b39d757dfbd7f677ad5658152052fb2d92874a0ad4e769061b3"
+  },
+  {
+    "id": "BossEnrageDozych",
+    "name": "Boss HP • Enrage",
+    "version": "0.1.0",
+    "target_package": "ffe86d35_ae98a8a2_355e",
+    "author": "Dozych",
+    "description": "Тест Gameforge. Совместимость и ID пакета Phoenix не подтверждены. Золотой таймер ярости и голубой порог следующей ярости.",
+    "size": 102058,
+    "sha256": "515b33a8f180b01216519bb598b21995492db462ea0538a07bd8f0c6e6982ea1"
   }
 ]
