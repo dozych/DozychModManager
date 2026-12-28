@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "target_package": "ffe86d35_ae98a8a2_355e",
     "author": "Dozych",
-    "description": "Тест Gameforge. Совместимость и ID пакета Phoenix не подтверждены. Золотой таймер ярости и голубой порог следующей ярости.",
-    "size": 102058,
-    "sha256": "515b33a8f180b01216519bb598b21995492db462ea0538a07bd8f0c6e6982ea1"
+    "description": "Phoenix • тест. Векторная полоса HP, отключена тряска при критах, таймер Enrage без плавного появления. Порог ярости выделен голубым.",
+    "size": 102165,
+    "sha256": "9c04cfabbc13fecd24c43019d6058214dadfda25053416cd206f2b342301de10"
   }
 ]
