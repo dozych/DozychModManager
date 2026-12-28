@@ -296,7 +296,11 @@ fn log(&mut self,s:String){
 }
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1160.0, 720.0])
+        viewport: egui::ViewportBuilder::default().with_icon({
+            let img = image::load_from_memory(include_bytes!("../assets/Dozych.png"))
+                .expect("embedded Dozych icon").into_rgba8();
+            egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
+        }).with_inner_size([1160.0, 720.0])
             .with_min_inner_size([880.0, 570.0]),
         ..Default::default()
     };
