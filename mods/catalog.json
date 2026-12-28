@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "target_package": "ffe86d35_ae98a8a2_355e",
     "author": "Dozych",
-    "description": "Phoenix • тест. Один слой HP по общему проценту, без анимации урона и смены цветов. Таймер Enrage и множитель сохранены.",
-    "size": 101781,
-    "sha256": "21e763f41738406790941113a0eeb557dd824ed3be378d9827b4c703b5401827"
+    "description": "Phoenix • проверка D13. Бирюзовая полоса общего HP на отдельном слое. Метка D13 вместо Lv.",
+    "size": 101722,
+    "sha256": "d7f686f0f2bb8ba00a5379a6878c613af39bf8c1203dc2c87f1a205a5f584d99"
   }
 ]
