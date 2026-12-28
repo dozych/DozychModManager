@@ -32,11 +32,11 @@
   {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "target_package": "ffe86d35_ae98a8a2_355e",
     "author": "Dozych",
-    "description": "Phoenix • тест. Векторная полоса HP, отключена тряска при критах, таймер Enrage без плавного появления. Порог ярости выделен голубым.",
-    "size": 102165,
-    "sha256": "9c04cfabbc13fecd24c43019d6058214dadfda25053416cd206f2b342301de10"
+    "description": "Phoenix • тест. Один слой HP по общему проценту, без анимации урона и смены цветов. Таймер Enrage и множитель сохранены.",
+    "size": 101781,
+    "sha256": "21e763f41738406790941113a0eeb557dd824ed3be378d9827b4c703b5401827"
   }
 ]
