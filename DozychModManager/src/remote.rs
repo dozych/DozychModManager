@@ -78,10 +78,10 @@ fn parse(bytes: &[u8]) -> io::Result<Vec<Item>> {
     Ok(list)
 }
 pub fn catalog() -> io::Result<Vec<Item>> {
-    parse(&fetch("catalog.json", 1048576)?)
+    parse(&fetch(&format!("catalog.json?t={}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()), 1048576)?)
 }
 pub fn save_zip(folder: &Path, m: &Item) -> io::Result<PathBuf> {
-    let bytes = fetch(&format!("{}.zip", m.id), 95 * 1024 * 1024)?;
+    let bytes = fetch(&format!("{}.zip?sha={}", m.id, m.sha256), 95 * 1024 * 1024)?;
     save_verified(folder, m, &bytes)
 }
 fn save_verified(folder: &Path, m: &Item, bytes: &[u8]) -> io::Result<PathBuf> {
@@ -105,7 +105,7 @@ fn save_verified(folder: &Path, m: &Item, bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(path)
 }
 pub fn download(home: &Path, m: &Item) -> io::Result<PathBuf> {
-    let b = fetch(&format!("{}.zip", m.id), 95 * 1024 * 1024)?;
+    let b = fetch(&format!("{}.zip?sha={}", m.id, m.sha256), 95 * 1024 * 1024)?;
     import(home, m, &b)
 }
 fn import(home: &Path, m: &Item, b: &[u8]) -> io::Result<PathBuf> {

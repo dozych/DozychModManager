@@ -593,7 +593,10 @@ impl App {
                                 if item_link(ui, row, name_w, false) {
                                     self.select(row);
                                 }
-                                cell(ui, &row.version, 98., false);
+                                let version = if !self.installed {
+                                    row.catalog.as_ref().map_or(row.version.as_str(), |m| m.version.as_str())
+                                } else { &row.version };
+                                cell(ui, version, 98., false);
                                 cell(ui, row.origin(), 124., false);
                                 self.actions(ui, h, index.as_deref(), row, true);
                             });
@@ -791,6 +794,26 @@ impl App {
         }
     }
     fn actions(&mut self, ui: &mut Ui, h: &Path, index: Option<&Path>, row: &Row, list: bool) {
+        if let (Some(m), Some(dir)) = (row.update_item(), row.dir.as_ref())
+            && (!self.installed || !list)
+        {
+            if ui.add_enabled_ui(self.job.is_none() && index.is_some(), |ui|
+                button(ui, &format!("Обновить до {}", m.version), true)).inner
+                && let Some(i) = index
+            {
+                let (home, i, dir, m, version) = (h.to_owned(), i.to_owned(), dir.clone(), m.clone(), row.version.clone());
+                self.downloading = true;
+                self.status = "Проверка обновления…".into();
+                self.job = Some(std::thread::spawn(move || {
+                    Job::Install((|| {
+                        let tmp = tempfile::tempdir_in(&home)?;
+                        let staged = remote::download(tmp.path(), &m)?;
+                        installer::update(&i, &dir, &staged, &version)
+                    })())
+                }));
+            }
+            if !self.installed { return; }
+        }
         if !self.installed
             && row.active
             && let Some(item) = &row.catalog
@@ -1029,7 +1052,25 @@ fn filesize(n: u64) -> String {
         format!("{} КБ", n.div_ceil(1024))
     }
 }
+fn newer(remote: &str, local: &str) -> bool {
+    fn parts(s: &str) -> Option<Vec<u64>> {
+        let mut v = s.trim_start_matches('v').split('.').map(|x| x.parse().ok()).collect::<Option<Vec<u64>>>()?;
+        while v.last() == Some(&0) { v.pop(); }
+        Some(v)
+    }
+    matches!((parts(remote),parts(local)), (Some(a),Some(b)) if a>b)
+}
+#[test]
+fn catalog_versions() {
+    assert!(newer("0.1.1","0.1.0"));
+    assert!(newer("1.10.0","1.9.9"));
+    assert!(!newer("1.0","1"));
+    assert!(!newer("1.2","1.10"));
+}
 impl Row {
+    fn update_item(&self) -> Option<&remote::Item> {
+        self.catalog.as_ref().filter(|m| self.dir.is_some() && self.id == m.id && self.target == m.target_package && newer(&m.version, &self.version))
+    }
     fn in_tab(&self, installed: bool) -> bool {
         if installed {
             self.active

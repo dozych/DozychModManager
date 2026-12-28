@@ -114,6 +114,53 @@ fn replace_block(text: &str, from: &str, to: &str) -> io::Result<String> {
 pub fn enable(index: &Path, dir: &Path) -> io::Result<()> {
     let home = dir.parent().unwrap().parent().unwrap();
     let _guard = lock(home)?;
+    enable_locked(index, dir, home)
+}
+
+// Staged in a separate library on the same volume. Keep the prior directory
+// outside mods, including user previews, even if recovery itself fails.
+pub fn update(index: &Path, dir: &Path, staged: &Path, expected: &str) -> io::Result<()> {
+    let home = dir.parent().and_then(Path::parent).ok_or_else(|| io::Error::other("Invalid mod path"))?;
+    let _guard = lock(home)?;
+    let old = library::load(dir)?;
+    let new = library::load(staged)?;
+    check(old.id == new.id && old.version == expected && old.target_package == new.target_package)?;
+    old.verify(&fs::read(dir.join("payload.gpk"))?)?;
+    new.verify(&fs::read(staged.join("payload.gpk"))?)?;
+    check(!staged.join("backup.json").try_exists()?)?;
+    let backups = home.join("mod-backups");
+    fs::create_dir_all(&backups)?;
+    let saved = tempfile::tempdir_in(backups)?.keep().join(dir.file_name().unwrap());
+    let active = dir.join("backup.json").try_exists()?;
+    if active { undo(index, dir)?; }
+    let mut moved = false;
+    let mut swapped = false;
+    let result = (|| -> io::Result<()> {
+        fs::rename(dir, &saved)?;
+        moved = true;
+        fs::rename(staged, dir)?;
+        swapped = true;
+        enable_locked(index, dir, home)
+    })();
+    if let Err(err) = result {
+        let restore = (|| -> io::Result<()> {
+            if swapped {
+                if dir.join("backup.json").try_exists()? { undo(index, dir)?; }
+                fs::rename(dir, staged)?;
+            }
+            if moved { fs::rename(&saved, dir)?; }
+            if active { enable_locked(index, dir, home)?; }
+            Ok(())
+        })();
+        if let Err(e) = restore {
+            return Err(io::Error::other(format!("Ошибка обновления: {err}. Ошибка отката: {e}. Копия: {}", saved.display())));
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn enable_locked(index: &Path, dir: &Path, home: &Path) -> io::Result<()> {
     let m = library::load(dir)?;
     let bytes = fs::read(dir.join("payload.gpk"))?;
     m.verify(&bytes)?;
@@ -285,5 +332,33 @@ fn independent_mods() -> io::Result<()> {
         remove(&index, &dirs[i])?;
     }
     assert_eq!(fs::read(index)?, base);
+    Ok(())
+}
+
+#[test]
+fn update_active_mod() -> io::Result<()> {
+    let d = tempfile::tempdir()?;
+    let home = d.path();
+    let index = home.join("index");
+    encrypt_mapper(&index, b"A?X,X,1,2,|Y,Y,3,4,|!")?;
+    let original = fs::read(&index)?;
+    let file = home.join("test.gpk");
+    fs::write(&file, [193,131,42,158,1])?;
+    let dir = library::import(home, &file, "X")?;
+    enable(&index, &dir)?;
+    let staged = library::import(&home.join("staging"), &file, "X")?;
+    let mut m = library::load(&staged)?;
+    m.version = "2".into();
+    let data = [193,131,42,158,2,3];
+    m.files[0].sha256 = digest(&data);
+    fs::write(staged.join("manifest.json"), serde_json::to_vec(&m)?)?;
+    assert!(update(&index,&dir,&staged,"1").is_err());
+    assert!(dir.join("backup.json").exists());
+    fs::write(staged.join("payload.gpk"), data)?;
+    update(&index,&dir,&staged,"1")?;
+    assert_eq!(library::load(&dir)?.version,"2");
+    assert_eq!(CompositeMapperFile::open(&index)?.get("X").unwrap().size,6);
+    disable(&index,&dir)?;
+    assert_eq!(original, fs::read(index)?);
     Ok(())
 }
