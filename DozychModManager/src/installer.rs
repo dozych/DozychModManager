@@ -404,3 +404,7 @@ fn migrate_boss_texture_to_movie() -> io::Result<()> {
     assert_eq!(fs::read(index)?,original);
     Ok(())
 }
+
+#[path = "repair.rs"]
+mod repair;
+pub use repair::reconcile;

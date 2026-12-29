@@ -100,6 +100,8 @@ pub struct App {
     source: String,
     status: String,
     query: String,
+    checked_index: Option<(PathBuf, std::time::SystemTime, u64)>,
+    retry_after: Option<std::time::Instant>,
     installed: bool,
     confirm: bool,
     contact: bool,
@@ -182,7 +184,7 @@ impl App {
                 name: m.name,
                 version: m.version,
                 target: m.target_package,
-                active: dir.join("backup.json").exists(),
+                active: self.retry_after.is_none() && dir.join("backup.json").exists(),
                 dir: Some(dir),
                 remote: None,
             });
@@ -254,6 +256,32 @@ impl App {
             self.target.clear();
         }
         let index = locate_index(Path::new(&self.client)).ok();
+        // Recheck the selected client after a launcher patch, even when idle.
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(3));
+        if let Some(i) = index.as_ref() {
+            let metadata = fs::metadata(i)?;
+            let stamp = (i.clone(), metadata.modified()?, metadata.len());
+            if !busy && self.checked_index.as_ref() != Some(&stamp)
+                && self.retry_after.is_none_or(|t| std::time::Instant::now() >= t)
+                && stamp.1.elapsed().is_ok_and(|age| age.as_secs() >= 3)
+            {
+                match installer::reconcile(h,i) {
+                    Ok(n) => {
+                        self.checked_index = Some(stamp);
+                        self.retry_after = None;
+                        if n>0 { self.status = format!("Восстановлены привязки GPK ({n}). Перезапустите игру."); }
+                    }
+                    Err(e) => {
+                        self.checked_index = None;
+                        self.retry_after = Some(std::time::Instant::now()+std::time::Duration::from_secs(30));
+                        self.result(h,Err(e),"");
+                    }
+                }
+            }
+            if self.retry_after.is_some() {
+                ui.colored_label(egui::Color32::LIGHT_RED, "Привязки GPK не подтверждены. Повтор через 30 с.");
+            }
+        } else { self.checked_index=None; self.retry_after=None; }
         let previous = self.client.clone();
         let rows = self.rows(h)?;
         let count = rows.iter().filter(|r| r.in_tab(true)).count();
