@@ -21,6 +21,8 @@ pub struct Item {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
     pub size: u64,
     #[serde(default)]
     pub screenshots: u8,
@@ -158,6 +160,7 @@ fn checked_zip_enters_library() -> io::Result<()> {
         sha256: digest(&zip),
         author: String::new(),
         description: String::new(),
+        summary: String::new(),
         size: 0,
         screenshots: 0,
     };

@@ -85,6 +85,39 @@ enum Job {
     Catalog(io::Result<Vec<remote::Item>>),
     Install(io::Result<()>),
 }
+struct Failure {
+    title: &'static str,
+    hint: &'static str,
+    details: String,
+}
+
+impl Failure {
+    fn new(e: &io::Error) -> Self {
+        let (title, hint) = match e.raw_os_error() {
+            Some(32 | 33) => ("Файл занят", "Закройте игру и другие программы, которые используют файл. Затем повторите операцию."),
+            _ => match e.kind() {
+                io::ErrorKind::PermissionDenied => ("Нет доступа к файлу", "Проверьте права на запись в папку клиента и библиотеку модов."),
+                io::ErrorKind::NotFound => ("Файл или папка не найдены", "Проверьте путь к клиенту и наличие выбранного файла."),
+                io::ErrorKind::AlreadyExists => ("Файл уже существует", "Выберите другую папку или проверьте, установлен ли этот мод."),
+                io::ErrorKind::InvalidData => ("Неверный формат данных", "Проверьте целостность пакета и его совместимость с клиентом."),
+                _ => ("Не удалось выполнить операцию", "Проверьте сообщение ниже перед повторной попыткой."),
+            },
+        };
+        Self { title, hint, details: e.to_string() }
+    }
+}
+
+fn summary<'a>(id: &str, item: Option<&'a remote::Item>, description: &'a str) -> &'a str {
+    static BUNDLED: std::sync::LazyLock<Vec<remote::Item>> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../mods/catalog.json")).unwrap_or_default()
+    });
+    item.map(|m| m.summary.trim()).filter(|s| !s.is_empty())
+        .or_else(|| BUNDLED.iter().find(|m| m.id.eq_ignore_ascii_case(id))
+            .map(|m| m.summary.trim()).filter(|s| !s.is_empty()))
+        .or_else(|| description.lines().map(str::trim).find(|s| !s.is_empty()))
+        .unwrap_or("Локальный мод без описания")
+}
+
 #[derive(Default)]
 pub struct App {
     updater: crate::updater::Updater,
@@ -99,6 +132,8 @@ pub struct App {
     target: String,
     source: String,
     status: String,
+    failure: Option<Failure>,
+    panel_error: Option<String>,
     query: String,
     checked_index: Option<(PathBuf, std::time::SystemTime, u64)>,
     retry_after: Option<std::time::Instant>,
@@ -150,9 +185,43 @@ impl App {
                 {
                     let _ = writeln!(f, "{e:?}");
                 }
-                "Не удалось выполнить операцию. Проверьте пакет и папку клиента.".into()
+                self.failure = Some(Failure::new(&e));
+                String::new()
             }
         };
+    }
+    fn error_window(&mut self, ctx: &egui::Context) {
+        let Some(f) = &self.failure else { return };
+        let red = C::from_rgb(255, 139, 134);
+        let modal = egui::Modal::new(egui::Id::unique("operation_error"))
+            .frame(card().stroke(egui::Stroke::new(1., red)).inner_margin(24))
+            .show(ctx, |ui| {
+                ui.set_width(440.);
+                ui.label(R::new("ОШИБКА").size(13.).strong().color(red));
+                ui.add_space(4.);
+                ui.label(R::new(f.title).size(23.).strong().color(WHITE));
+                ui.add_space(6.);
+                ui.label(R::new(f.hint).size(16.).color(WHITE));
+                ui.add_space(10.);
+                Frame::new().fill(DARK).corner_radius(6).inner_margin(12).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical().max_height(122.).show(ui, |ui| {
+                        ui.add(egui::Label::new(R::new(&f.details).size(14.).color(MUTED)).wrap().selectable(true));
+                    });
+                });
+                ui.add_space(14.);
+                ui.horizontal(|ui| {
+                    if button(ui, "Копировать детали", false) {
+                        ctx.copy_text(format!("{}\n{}", f.title, f.details));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        button(ui, "Закрыть", true)
+                    }).inner
+                }).inner
+            });
+        if modal.inner || modal.should_close() {
+            self.failure = None;
+        }
     }
     fn rows(&self, h: &Path) -> io::Result<Vec<Row>> {
         let mods = h.join("mods");
@@ -230,7 +299,7 @@ impl App {
                         Ok(path) => format!("ZIP сохранён: {}", path.display()),
                         Err(e) => {
                             self.result(h, Err(e), "");
-                            "Не удалось сохранить ZIP. Проверьте соединение и выберите папку без одноимённого файла.".into()
+                            String::new()
                         }
                     };
                     self.status = self.export_status.clone();
@@ -273,8 +342,8 @@ impl App {
                     }
                     Err(e) => {
                         self.checked_index = None;
+                        if self.retry_after.is_none() { self.result(h, Err(e), ""); }
                         self.retry_after = Some(std::time::Instant::now()+std::time::Duration::from_secs(30));
-                        self.result(h,Err(e),"");
                     }
                 }
             }
@@ -407,7 +476,7 @@ impl App {
             return Ok(());
         }
         let detail = self.selected.is_some();
-        if !self.contact && !self.repository && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if self.failure.is_none() && !self.contact && !self.repository && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.close();
         }
         ui.horizontal(|ui| {
@@ -755,7 +824,12 @@ impl App {
                                     let local = rows.iter().find(|r| {
                                         r.id.eq_ignore_ascii_case(&m.id) && r.dir.is_some()
                                     });
-                                    cell(ui, &m.name, 220., false);
+                                    ui.allocate_ui_with_layout(vec2(220., 42.), Layout::top_down(Align::Min), |ui| {
+                                        ui.add(egui::Label::new(R::new(&m.name).color(WHITE)).truncate());
+                                        let desc = summary(&m.id, Some(m), &m.description);
+                                        ui.add(egui::Label::new(R::new(desc).size(13.).color(MUTED)).truncate())
+                                            .on_hover_text(desc);
+                                    });
                                     cell(ui, &m.version, 76., false);
                                     ui.colored_label(
                                         if local.is_some() { MINT } else { MUTED },
@@ -1210,20 +1284,18 @@ fn item_link(ui: &mut Ui, r: &Row, w: f32, selected: bool) -> bool {
             WHITE
         },
     );
-    p.text(
-        c + vec2(34., 12.),
-        egui::Align2::LEFT_CENTER,
-        if r.id == "ChargeBarDozych" {
-            "Шкала заряда"
-        } else {
-            &r.target
-        },
-        egui::FontId::proportional(13.),
-        MUTED,
+    let desc = summary(&r.id, r.catalog.as_ref(), &r.description);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        desc.to_owned(), egui::FontId::proportional(13.), MUTED,
     );
+    job.wrap.max_width = (w - 68.).max(1.);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let text = p.layout_job(job);
+    p.galley(c + vec2(34., 12. - text.size().y / 2.), text, MUTED);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(&r.name)
+        .on_hover_text(format!("{}\n{}", r.name, desc))
         .clicked()
 }
 impl eframe::App for App {
@@ -1237,9 +1309,17 @@ impl eframe::App for App {
             ui.set_min_size(ui.available_size());
             if let Some(p) = std::env::var_os("APPDATA") {
                 let h = PathBuf::from(p).join("DozychModManager");
-                if let Err(e) = self.panel(ui, &h) {
-                    self.result(&h, Err(e), "");
-                    ui.label(&self.status);
+                match self.panel(ui, &h) {
+                    Ok(()) => self.panel_error = None,
+                    Err(e) => {
+                        let message = e.to_string();
+                        if self.panel_error.as_ref() != Some(&message)
+                            || button(ui, "Показать ошибку загрузки библиотеки", false)
+                        {
+                            self.panel_error = Some(message);
+                            self.result(&h, Err(e), "");
+                        }
+                    }
                 }
             } else {
                 ui.label("Нет доступа к папке приложения");
@@ -1247,6 +1327,7 @@ impl eframe::App for App {
         });
         self.updater
             .show(ui.ctx(), &self.client, self.installed, self.downloading);
+        self.error_window(ui.ctx());
     }
 }
 #[test]
@@ -1366,4 +1447,28 @@ fn browse_and_manage() -> io::Result<()> {
     click(&mut a, "Доступные   3");
     assert_eq!(a.query, "Bet");
     Ok(())
+}
+
+#[test]
+fn modal_and_catalog_summaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::default();
+    let ctx = egui::Context::default();
+    for (code, title) in [(5, "Нет доступа к файлу"), (32, "Файл занят")] {
+        app.result(dir.path(), Err(io::Error::from_raw_os_error(code)), "");
+        assert!(app.status.is_empty());
+        assert_eq!(app.failure.as_ref().unwrap().title, title);
+        let _ = ctx.run_ui(Default::default(), |ui| app.error_window(ui.ctx()));
+        let frame = ctx.run_ui(Default::default(), |ui| app.error_window(ui.ctx()));
+        for label in [title, "Закрыть", "Копировать детали"] {
+            assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == label)), "{label}");
+        }
+    }
+    let items: Vec<remote::Item> = serde_json::from_str(include_str!("../../mods/catalog.json")).unwrap();
+    for item in items {
+        assert!(!item.summary.trim().is_empty());
+        assert_eq!(item.summary.lines().count(), 1);
+        assert_eq!(summary(&item.id, None, ""), item.summary);
+    }
+    assert_eq!(summary("custom", None, "Первая\nВторая"), "Первая");
 }
