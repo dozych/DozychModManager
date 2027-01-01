@@ -289,10 +289,14 @@ impl App {
                 .map_err(|_| io::Error::other("Загрузка прервана"))?
             {
                 Job::Catalog(Ok(list)) => {
-                    self.network = format!("GitHub   ·   {} в каталоге", list.len());
-                    self.online = list;
+                    if !remote::verified(&list) && remote::verified(&self.online) {
+                        self.network = format!("Нет связи с API · оставлен {}", remote::source(&self.online));
+                    } else {
+                        self.network = format!("GitHub · {} · {} модов", remote::source(&list), list.len());
+                        self.online = list;
+                    }
                 }
-                Job::Catalog(Err(_)) => self.network = "Каталог недоступен".into(),
+                Job::Catalog(Err(_)) => self.network = if self.online.is_empty() { "Каталог недоступен".into() } else { "Ошибка обновления · старый каталог".into() },
                 Job::Export(result) => {
                     self.downloading = false;
                     self.export_status = match result {
@@ -593,7 +597,7 @@ impl App {
                                     MUTED,
                                     format!(
                                         "Версия {}    /    Автор {}    /    {}",
-                                        row.version,
+                                        if self.installed { &row.version } else { row.catalog.as_ref().map_or(&row.version, |m| &m.version) },
                                         author,
                                         row.origin()
                                     ),

@@ -11,6 +11,8 @@ use std::{
 
 #[derive(serde::Deserialize, Clone)]
 pub struct Item {
+    #[serde(skip)]
+    revision: String,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -34,7 +36,10 @@ fn ensure(ok: bool) -> io::Result<()> {
         Err(io::Error::other("Некорректный пакет каталога"))
     }
 }
-fn fetch(file: &str, limit: u64) -> io::Result<Vec<u8>> {
+const API: &str = "https://api.github.com/repos/dozych/DozychModManager";
+const RAW: &str = "https://raw.githubusercontent.com/dozych/DozychModManager";
+
+fn request(url: &str, limit: u64) -> io::Result<Vec<u8>> {
     let temp = tempfile::NamedTempFile::new()?;
     let curl =
         PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(|| io::Error::other("Windows"))?)
@@ -44,6 +49,9 @@ fn fetch(file: &str, limit: u64) -> io::Result<Vec<u8>> {
         .args([
             "-q",
             "--fail",
+            "--user-agent", "DozychModManager/0.2.7",
+            "--header", "Cache-Control: no-cache",
+            "--header", if url.contains("/contents/") { "Accept: application/vnd.github.raw+json" } else { "Accept: */*" },
             "--silent",
             "--connect-timeout",
             "8",
@@ -54,9 +62,7 @@ fn fetch(file: &str, limit: u64) -> io::Result<Vec<u8>> {
             "--output",
         ])
         .arg(temp.path())
-        .arg(format!(
-            "https://raw.githubusercontent.com/dozych/DozychModManager/main/mods/{file}"
-        ))
+        .arg(url)
         .status()?;
     ensure(status.success() && temp.as_file().metadata()?.len() <= limit)?;
     fs::read(temp.path())
@@ -79,11 +85,86 @@ fn parse(bytes: &[u8]) -> io::Result<Vec<Item>> {
     }
     Ok(list)
 }
-pub fn catalog() -> io::Result<Vec<Item>> {
-    parse(&fetch(&format!("catalog.json?t={}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()), 1048576)?)
+fn nonce() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_nanos()
 }
+
+fn fetch(file: &str, limit: u64) -> io::Result<Vec<u8>> {
+    request(&format!("{RAW}/main/mods/{file}?t={}", nonce()), limit)
+}
+
+fn head(bytes: &[u8]) -> io::Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Ref { object: Object }
+    #[derive(serde::Deserialize)]
+    struct Object { sha: String }
+    let sha = serde_json::from_slice::<Ref>(bytes)?.object.sha;
+    ensure(sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    Ok(sha)
+}
+
+fn pinned(get: impl Fn(&str, u64) -> io::Result<Vec<u8>>, file: &str, rev: &str, limit: u64) -> io::Result<Vec<u8>> {
+    get(&format!("{RAW}/{rev}/mods/{file}"), limit).or_else(|_| {
+        get(&format!("{API}/contents/mods/{file}?ref={rev}"), limit)
+    })
+}
+
+fn resolve(get: impl Fn(&str, u64) -> io::Result<Vec<u8>>) -> io::Result<Vec<Item>> {
+    let rev = head(&get(&format!("{API}/git/ref/heads/main?t={}", nonce()), 65536)?)?;
+    let bytes = pinned(get, "catalog.json", &rev, 1048576)?;
+    let mut list = parse(&bytes)?;
+    ensure(!list.is_empty())?;
+    for m in &mut list { m.revision = rev.clone(); }
+    Ok(list)
+}
+
+pub fn catalog() -> io::Result<Vec<Item>> {
+    resolve(request).or_else(|_| {
+        let list = parse(&fetch("catalog.json", 1048576)?)?;
+        ensure(!list.is_empty())?;
+        Ok(list)
+    })
+}
+
+pub fn verified(list: &[Item]) -> bool { list.first().is_some_and(|m| !m.revision.is_empty()) }
+
+pub fn source(list: &[Item]) -> &str {
+    list.first().and_then(|m| m.revision.get(..7)).unwrap_or("резервный каталог")
+}
+
+fn package(m: &Item) -> io::Result<Vec<u8>> {
+    let file = format!("{}.zip", m.id);
+    let bytes = if m.revision.is_empty() {
+        fetch(&file, 95 * 1024 * 1024)?
+    } else {
+        pinned(request, &file, &m.revision, 95 * 1024 * 1024)?
+    };
+    if !digest(&bytes).eq_ignore_ascii_case(&m.sha256) {
+        return Err(io::Error::other("ZIP не совпадает с каталогом. Обновите каталог."));
+    }
+    Ok(bytes)
+}
+
+#[test]
+fn catalog_tracks_head() {
+    for ch in ["a", "b"] {
+        let rev = ch.repeat(40);
+        let items = resolve(|url, _| {
+            if url.contains("/git/ref/") {
+                return Ok(serde_json::json!({"object":{"sha":rev}}).to_string().into_bytes());
+            }
+            assert!(url.ends_with(&format!("/{rev}/mods/catalog.json")));
+            Ok(include_bytes!("../../mods/catalog.json").to_vec())
+        }).unwrap();
+        assert!(items.iter().all(|m| m.revision == rev));
+        assert_eq!(source(&items), &rev[..7]);
+    }
+    assert!(head(br#"{"object":{"sha":"../bad"}}"#).is_err());
+}
+
 pub fn save_zip(folder: &Path, m: &Item) -> io::Result<PathBuf> {
-    let bytes = fetch(&format!("{}.zip?sha={}", m.id, m.sha256), 95 * 1024 * 1024)?;
+    let bytes = package(m)?;
     save_verified(folder, m, &bytes)
 }
 fn save_verified(folder: &Path, m: &Item, bytes: &[u8]) -> io::Result<PathBuf> {
@@ -107,7 +188,7 @@ fn save_verified(folder: &Path, m: &Item, bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(path)
 }
 pub fn download(home: &Path, m: &Item) -> io::Result<PathBuf> {
-    let b = fetch(&format!("{}.zip?sha={}", m.id, m.sha256), 95 * 1024 * 1024)?;
+    let b = package(m)?;
     import(home, m, &b)
 }
 fn import(home: &Path, m: &Item, b: &[u8]) -> io::Result<PathBuf> {
@@ -153,6 +234,7 @@ fn checked_zip_enters_library() -> io::Result<()> {
     writer.write_all(&bytes)?;
     let zip = writer.finish()?.into_inner();
     let mut item = Item {
+        revision: String::new(),
         id: "demo".into(),
         name: "Demo".into(),
         version: "1".into(),
