@@ -31,6 +31,16 @@
     "screenshots": 1
   },
   {
+    "id": "PartyHPCoralDozych",
+    "name": "Party HP Coral",
+    "version": "1.0.0",
+    "target_package": "c7a706fb_90dd2e2c_3562",
+    "author": "Dozych",
+    "description": "Коралловые полоски HP (#FF6E6D) над головами союзников. Оба размера, фиолетовый дебафф сохранён. Меняет и другие полоски того же синего оттенка. Перед установкой отключите Party HP Green.",
+    "size": 126561,
+    "sha256": "a1c454bcf292226d8dd1264efcac5044fd72a1298635df9483cf0872dbb49789"
+  },
+  {
     "id": "BossEnrageDozych",
     "name": "Boss HP • Enrage",
     "version": "0.1.9",
